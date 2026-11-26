@@ -1,0 +1,199 @@
+{
+  "source": {
+    "path": "source.csv",
+    "sheet": "Data",
+    "hash": "source-hash",
+    "header_row": 1,
+    "column_offset": 0,
+    "headers": [
+      "Mã SV",
+      "Họ tên",
+      "Điểm",
+      "Ghi chú"
+    ],
+    "data": [
+      [
+        "001",
+        "  Nguyễn Văn An​ ",
+        8,
+        "A"
+      ],
+      [
+        "002",
+        "Trần Thị Bình",
+        5.5,
+        ""
+      ],
+      [
+        "003",
+        "Lê Văn Cường",
+        null,
+        "không"
+      ],
+      [
+        null,
+        "Tổng cộng",
+        13.5,
+        ""
+      ],
+      [
+        null,
+        "Người lập biểu",
+        null,
+        null
+      ]
+    ],
+    "metadata": {
+      "sheets": {
+        "Data": {
+          "formats": {
+            "A2": "000",
+            "C2": "0.0",
+            "C3": "0.0",
+            "C5": "0.0"
+          }
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "plan": {
+        "action": "clean",
+        "key": "Họ tên",
+        "value": "",
+        "ref_key": "",
+        "ref_value": "",
+        "message": "",
+        "selected_columns": ""
+      },
+      "preview": {
+        "plan": {
+          "action": "clean",
+          "key": "Họ tên",
+          "value": "",
+          "ref_key": "",
+          "ref_value": "",
+          "message": "",
+          "selected_columns": ""
+        },
+        "source": {
+          "path": "source.csv",
+          "sheet": "Data",
+          "hash": "source-hash",
+          "header_row": 1,
+          "column_offset": 0
+        },
+        "reference": null,
+        "export_pdf": false,
+        "stats": {
+          "action": "clean",
+          "source_rows": 5,
+          "changed_cells": 1
+        },
+        "columns": [
+          "Mã SV",
+          "Họ tên",
+          "Điểm",
+          "Ghi chú"
+        ],
+        "sample_rows": [
+          [
+            "001",
+            "Nguyễn Văn An",
+            8,
+            "A"
+          ],
+          [
+            "002",
+            "Trần Thị Bình",
+            5.5,
+            ""
+          ],
+          [
+            "003",
+            "Lê Văn Cường",
+            null,
+            "không"
+          ],
+          [
+            null,
+            "Tổng cộng",
+            13.5,
+            ""
+          ],
+          [
+            null,
+            "Người lập biểu",
+            null,
+            null
+          ]
+        ],
+        "formula_checks": 0,
+        "output_directory": "output",
+        "scope": "Tạo workbook mới; thêm sheet kết quả, dữ liệu đối soát và kiểm tra. Giữ file gốc.",
+        "status": "Chưa thực hiện; kết quả dự kiến tính bằng Python, sẽ đối soát bằng Excel sau khi chấp nhận.",
+        "snapshot_digest": "b2d64cb7c4ab9a860236ff5b951fb15c11a23717cf7d9db5276501c16e11f8b2",
+        "approval_token": "b07e5944a2a3cdb9ef8ebe84d5ad994943cd54e786bec390760d765f02a076e3"
+      }
+    },
+    {
+      "plan": {
+        "action": "filter",
+        "key": "Điểm",
+        "value": "> 6",
+        "ref_key": "Mã SV, Điểm",
+        "ref_value": "",
+        "message": "",
+        "selected_columns": "Mã SV, Điểm"
+      },
+      "preview": {
+        "plan": {
+          "action": "filter",
+          "key": "Điểm",
+          "value": "> 6",
+          "ref_key": "Mã SV, Điểm",
+          "ref_value": "",
+          "message": "",
+          "selected_columns": "Mã SV, Điểm"
+        },
+        "source": {
+          "path": "source.csv",
+          "sheet": "Data",
+          "hash": "source-hash",
+          "header_row": 1,
+          "column_offset": 0
+        },
+        "reference": null,
+        "export_pdf": false,
+        "stats": {
+          "action": "filter",
+          "source_rows": 5,
+          "filtered_rows": 2,
+          "criteria": "> 6",
+          "selected_columns": 2
+        },
+        "columns": [
+          "Mã SV",
+          "Điểm"
+        ],
+        "sample_rows": [
+          [
+            "001",
+            8
+          ],
+          [
+            null,
+            13.5
+          ]
+        ],
+        "formula_checks": 0,
+        "output_directory": "output",
+        "scope": "Tạo workbook mới; thêm sheet kết quả, dữ liệu đối soát và kiểm tra. Giữ file gốc.",
+        "status": "Chưa thực hiện; kết quả dự kiến tính bằng Python, sẽ đối soát bằng Excel sau khi chấp nhận.",
+        "snapshot_digest": "b2d64cb7c4ab9a860236ff5b951fb15c11a23717cf7d9db5276501c16e11f8b2",
+        "approval_token": "8b9f61065176405915abf13d6bf7b29fcda2a561565ddf01f0d438355fc74b36"
+      }
+    }
+  ]
+}

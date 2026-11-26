@@ -1221,7 +1221,7 @@ fn display_value(value: &Value) -> String {
     }
 }
 
-fn format_at(snapshot: &Snapshot, data_row: usize, col: usize) -> String {
+pub fn format_at(snapshot: &Snapshot, data_row: usize, col: usize) -> String {
     let address = format!(
         "{}{}",
         column_name(col + 1 + snapshot.column_offset),

@@ -65,36 +65,7 @@ pub fn verify_preview(
             "column_offset": snapshot.column_offset,
         })
     };
-    let mut plan_json = json!({
-        "action": plan.action,
-        "key": plan.key,
-        "value": plan.value,
-        "ref_key": plan.ref_key,
-        "ref_value": plan.ref_value,
-        "selected_columns": plan.selected_columns,
-        "message": plan.message,
-    });
-    for (field, enabled) in [
-        ("lenient_numbers", plan.lenient_numbers),
-        ("allow_dates", plan.allow_dates),
-        ("clean_output", plan.clean_output),
-    ] {
-        if enabled {
-            plan_json[field] = Value::Bool(true);
-        }
-    }
-    for (field, value) in [
-        ("provider", plan.provider.as_str()),
-        ("engine_used", plan.engine_used.as_str()),
-        ("condition", plan.condition.as_str()),
-    ] {
-        if !value.is_empty() {
-            plan_json[field] = Value::String(value.to_owned());
-        }
-    }
-    if plan.agg != "sum" {
-        plan_json["agg"] = Value::String(plan.agg.clone());
-    }
+    let plan_json = plan_preview_payload(&plan);
     let mut preview = json!({
         "plan": plan_json,
         "source": snapshot_info(source),
@@ -113,6 +84,97 @@ pub fn verify_preview(
     let token = approval_token(&preview)?;
     preview["approval_token"] = Value::String(token);
     Ok(preview)
+}
+
+pub fn simple_preview(
+    plan: &Plan,
+    source: &Snapshot,
+    export_pdf: bool,
+    output_directory: &str,
+) -> Result<Value, String> {
+    if !matches!(plan.action.as_str(), "clean" | "filter") {
+        return Err("Rust preview hiện chỉ hỗ trợ clean và filter.".to_owned());
+    }
+    verify_input_hash(source)?;
+    let plan = match validate_plan(plan.clone(), source, None, false)? {
+        ValidatedPlan::Ready(plan) => plan,
+        ValidatedPlan::Clarify(_) => return Err("Yêu cầu chưa đủ rõ.".to_owned()),
+    };
+    build_simple_preview(&plan, source, export_pdf, output_directory)
+}
+
+fn build_simple_preview(
+    plan: &Plan,
+    source: &Snapshot,
+    export_pdf: bool,
+    output_directory: &str,
+) -> Result<Value, String> {
+    let prepared = crate::prepare::prepare_clean_filter(source, &plan, "preview")?;
+    let sheet = prepared
+        .sheets
+        .iter()
+        .find(|sheet| sheet.name == prepared.result_name)
+        .ok_or_else(|| "Không tạo được sheet kết quả dự kiến.".to_owned())?;
+    let mut preview = json!({
+        "plan": plan_preview_payload(plan),
+        "source": snapshot_preview(source),
+        "reference": Value::Null,
+        "export_pdf": export_pdf,
+        "stats": prepared.stats,
+        "columns": sheet.rows.first().cloned().unwrap_or_default(),
+        "sample_rows": sheet.rows.iter().skip(1).take(10).cloned().collect::<Vec<_>>(),
+        "formula_checks": sheet.formulas.len(),
+        "output_directory": output_directory,
+        "scope": "Tạo workbook mới; thêm sheet kết quả, dữ liệu đối soát và kiểm tra. Giữ file gốc.",
+        "status": "Chưa thực hiện; kết quả dự kiến tính bằng Python, sẽ đối soát bằng Excel sau khi chấp nhận.",
+    });
+    preview["snapshot_digest"] = Value::String(snapshot_digest(source, None)?);
+    preview["approval_token"] = Value::String(approval_token(&preview)?);
+    Ok(preview)
+}
+
+fn snapshot_preview(snapshot: &Snapshot) -> Value {
+    json!({
+        "path": snapshot.path,
+        "sheet": snapshot.sheet,
+        "hash": snapshot.hash,
+        "header_row": snapshot.header_row,
+        "column_offset": snapshot.column_offset,
+    })
+}
+
+pub fn plan_preview_payload(plan: &Plan) -> Value {
+    let mut payload = json!({
+        "action": plan.action,
+        "key": plan.key,
+        "value": plan.value,
+        "ref_key": plan.ref_key,
+        "ref_value": plan.ref_value,
+        "selected_columns": plan.selected_columns,
+        "message": plan.message,
+    });
+    for (field, enabled) in [
+        ("lenient_numbers", plan.lenient_numbers),
+        ("allow_dates", plan.allow_dates),
+        ("clean_output", plan.clean_output),
+    ] {
+        if enabled {
+            payload[field] = Value::Bool(true);
+        }
+    }
+    for (field, value) in [
+        ("provider", plan.provider.as_str()),
+        ("engine_used", plan.engine_used.as_str()),
+        ("condition", plan.condition.as_str()),
+    ] {
+        if !value.is_empty() {
+            payload[field] = Value::String(value.to_owned());
+        }
+    }
+    if plan.agg != "sum" {
+        payload["agg"] = Value::String(plan.agg.clone());
+    }
+    payload
 }
 
 /// Recalculate the same preview token and refuse stale or modified approvals.
@@ -315,7 +377,7 @@ fn verify_report(
         "approval".to_owned(),
         json!({
             "token": submitted_token,
-            "plan": plan_payload(plan),
+            "plan": plan_preview_payload(plan),
             "export_pdf": false,
         }),
     );
@@ -342,34 +404,6 @@ fn verify_report(
         json!(format!("{:x}", Sha256::digest(bytes))),
     );
     Ok(report)
-}
-
-fn plan_payload(plan: &Plan) -> Value {
-    let mut payload = json!({
-        "action": plan.action,
-        "key": plan.key,
-        "value": plan.value,
-        "ref_key": plan.ref_key,
-        "ref_value": plan.ref_value,
-        "selected_columns": plan.selected_columns,
-        "message": plan.message,
-    });
-    if plan.allow_dates {
-        payload["allow_dates"] = Value::Bool(true);
-    }
-    if plan.lenient_numbers {
-        payload["lenient_numbers"] = Value::Bool(true);
-    }
-    if !plan.provider.is_empty() {
-        payload["provider"] = json!(plan.provider);
-    }
-    if !plan.engine_used.is_empty() {
-        payload["engine_used"] = json!(plan.engine_used);
-    }
-    if plan.agg != "sum" {
-        payload["agg"] = json!(plan.agg);
-    }
-    payload
 }
 
 fn write_json(path: &Path, value: &Value) -> Result<(), String> {
@@ -435,6 +469,35 @@ mod tests {
             token,
         );
         assert!(changed.is_err());
+    }
+
+    #[test]
+    fn clean_filter_previews_match_python_payload_and_token_goldens() {
+        let golden: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/simple_preview_golden.json"))
+                .unwrap();
+        let source: Snapshot = serde_json::from_value(golden["source"].clone()).unwrap();
+        for case in golden["cases"].as_array().unwrap() {
+            let plan: Plan = serde_json::from_value(case["plan"].clone()).unwrap();
+            let preview = build_simple_preview(&plan, &source, false, "output").unwrap();
+            assert_eq!(preview, case["preview"], "{}", plan.action);
+        }
+    }
+
+    #[test]
+    fn clean_filter_preview_rejects_source_changed_after_inspection() {
+        let root = TempDir::new();
+        let source_path = root.0.join("source.csv");
+        fs::write(&source_path, "ID,Name\n1,Alice\n").unwrap();
+        let source = crate::inspect::inspect_file(&source_path, None, 1, false, false).unwrap();
+        let plan = Plan {
+            action: "clean".into(),
+            key: "Name".into(),
+            ..Plan::default()
+        };
+        assert!(simple_preview(&plan, &source, false, "output").is_ok());
+        fs::write(&source_path, "ID,Name\n1,Bob\n").unwrap();
+        assert!(simple_preview(&plan, &source, false, "output").is_err());
     }
 
     #[test]

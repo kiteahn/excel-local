@@ -58,13 +58,13 @@ chỉ dọn Excel do test tạo. Không thêm tính năng hoặc đổi chính s
 Đang ở Pha 2 — crate song song `rust-app/` đã có lõi domain (plan, validate,
 verify), đọc CSV, preflight/đọc giá trị XLSX, định dạng số ô, chọn sheet/header,
 phát hiện header banner, PrivacyGuard, sanitize proposal, snapshot digest,
-preview/token/execute cho verify và CLI hai bước. Python vẫn là chuẩn; launcher
-chưa đổi.
+preview/token/execute cho verify và preview/token + chuẩn bị dữ liệu clean/filter.
+Python vẫn là chuẩn; launcher chưa đổi. Clean/filter chưa ghi XLSX.
 Toolchain 1.100.0 và crates tối thiểu đã cài theo chấp thuận của chủ sản phẩm.
 
 ### Tiến độ 2026-11-26
 
-- `cargo test --manifest-path rust-app/Cargo.toml --offline`: **21 test Rust đạt**.
+- `cargo test --manifest-path rust-app/Cargo.toml --offline`: **24 test Rust đạt**.
 - `cargo check --manifest-path rust-app/Cargo.toml --offline`: đạt, không cảnh báo.
 - Cargo từng check thành công đồ thị phụ thuộc thử nghiệm `--all-features`, nhưng
   phát hiện UI/AI/Windows API chưa có module dùng crate; các dependency chưa dùng
@@ -75,7 +75,7 @@ Toolchain 1.100.0 và crates tối thiểu đã cài theo chấp thuận của c
 - Verify preview/token/report khớp golden Python; CLI E2E trên workbook mẫu đạt
   80 dòng khớp, 0 lệch. CSV output kiểm byte-for-byte BOM + CRLF.
 - Chưa có golden harness toàn bộ snapshot/file corpus với Python; chưa có GUI,
-  AI, providers/DPAPI, Excel bridge, lookup/summary/clean/filter XLSX/PDF output,
+  AI, providers/DPAPI, Excel bridge, lookup/summary/XLSX/PDF output,
   batch, dashboard/usage, đóng gói hay launcher Rust. Đây là blocker nghiệm thu,
   không được quảng bá bản Rust là parity hoặc dùng thay app Python.
 - Sai lệch vừa phát hiện/sửa trong Rust: null header thành chuỗi `"null"`, dò
@@ -86,11 +86,13 @@ Toolchain 1.100.0 và crates tối thiểu đã cài theo chấp thuận của c
 
 1. Xây golden harness toàn corpus inspect/preflight/snapshot Python ↔ Rust; ghim
    type/format của cell và metadata trên từng workbook mẫu.
-2. Port preview + output lookup/summary/clean/filter; golden + token mutation cho
-   từng action, tuyệt đối không sửa nguồn.
-3. Port AI/providers/PrivacyGuard pipeline/DPAPI rồi GUI/Excel bridge, batch,
+2. Nối clean/filter preparation + preview/token vào writer XLSX và preservation;
+   so workbook kết quả với Python golden, tuyệt đối không sửa nguồn.
+3. Port preview/output lookup và summary (sum/avg), với golden + token mutation
+   cho từng action.
+4. Port AI/providers/PrivacyGuard pipeline/DPAPI rồi GUI/Excel bridge, batch,
    dashboard và đóng gói qua các cổng riêng.
-4. Chỉ đổi launcher sau mọi tiêu chí nghiệm thu ở đầu tài liệu đều đạt.
+5. Chỉ đổi launcher sau mọi tiêu chí nghiệm thu ở đầu tài liệu đều đạt.
 
 ### Bổ sung PrivacyGuard (2026-11-26)
 
@@ -123,3 +125,14 @@ Toolchain 1.100.0 và crates tối thiểu đã cài theo chấp thuận của c
   Smoke E2E trên `bang_luong.xlsx`: 80 dòng khớp, 0 lệch; báo cáo test được dọn.
 - `cargo test --offline` **21/21**, `cargo check` đạt. Chưa port lookup/summary/
   clean/filter, GUI, providers/DPAPI, Excel bridge, XLSX/PDF output, batch.
+
+### Chuẩn bị và preview clean/filter (2026-11-26)
+
+- Port pure preparation cho clean/filter: lọc/chiếu cột, chuẩn hóa ô văn bản,
+  giữ format số, tạo sheet kết quả + audit và thống kê. Chưa ghi hoặc sửa XLSX.
+- Port preview và approval token cho hai action; source hash được kiểm tra trước
+  preview thật. Hai payload/token đối chiếu toàn bộ với golden do Python sinh.
+- `cargo test --manifest-path rust-app/Cargo.toml --offline`: **24/24 đạt**;
+  gồm golden preparation, preview/token và nguồn đổi sau khi inspect bị chặn.
+  Chưa có kiểm thử writer/preservation
+  cho clean/filter vì lớp ghi workbook chưa được port.

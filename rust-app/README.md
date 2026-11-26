@@ -33,8 +33,9 @@ and JSON reports. A stale or modified preview is rejected.
 
 The crate contains domain validation/normalization and proposal sanitization,
 verify reconciliation with a Python-matched preview/token and CSV/JSON report,
+clean/filter data preparation and previews with Python-matched approval tokens,
 CSV/XLSX reading and preflight, the read-only inspect CLI, and a Rust
-PrivacyGuard matched against the Python 212-case synthetic corpus. Other
-actions' preview/output, UI/AI providers, DPAPI, Excel verification, batch,
-PDF, and usage dashboard are not ported yet. Those gates and parity rules are
-tracked in `../cycles/CYCLE-11.md`.
+PrivacyGuard matched against the Python 212-case synthetic corpus. Clean/filter
+do not write XLSX yet. Lookup/summary, UI/AI providers, DPAPI, Excel verification,
+batch, XLSX/PDF output, and usage dashboard are not ported yet. Those gates and
+parity rules are tracked in `../cycles/CYCLE-11.md`.

@@ -492,3 +492,7 @@ Việc còn dở, nói thẳng:
 - Thêm serializer JSON/hash theo đúng Python để tạo snapshot digest + approval token; golden verify preview khớp payload Python. Port `verify-preview` / `verify-execute`: kiểm token và hash nguồn, xuất báo cáo CSV UTF-8 BOM/CRLF + JSON mà không sửa nguồn. Sai token hoặc file đổi sau preview đều bị chặn trước khi tạo output.
 - CLI E2E trên `examples/real_like/bang_luong.xlsx`: 80 dòng khớp, 0 lệch, báo cáo được tạo rồi dọn khỏi `.work`. Test xác nhận CSV byte-for-byte, hash nguồn, token sai và nguồn sửa; **21/21** Rust tests + cargo check đạt.
 - Rust chưa parity tổng thể: UI, AI/provider, DPAPI, lookup/summary/clean/filter và workbook/PDF output, Excel bridge, batch, dashboard, launcher chưa port.
+### Port Rust — chuẩn bị và preview clean/filter (2026-11-26)
+- Rust `prepare_clean_filter` hiện tạo kết quả clean/filter thuần, thống kê, sheet audit và giữ định dạng số; không ghi workbook.
+- Bổ sung `simple_preview` với kiểm tra hash nguồn và token duyệt. So sánh toàn bộ sheet, preview, digest và token với golden Python cho clean + filter.
+- Kiểm chứng: `cargo fmt --manifest-path rust-app/Cargo.toml -- --check`, `cargo check --manifest-path rust-app/Cargo.toml --offline` đạt; `cargo test --manifest-path rust-app/Cargo.toml --offline`: 24/24 đạt. Writer XLSX/preservation cho hai action vẫn CHƯA KIỂM CHỨNG vì chưa được port.
