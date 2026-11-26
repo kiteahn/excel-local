@@ -1,6 +1,14 @@
-# NEXT — bàn giao sau Chu kỳ 10 (Q7)
+# NEXT — bàn giao sau Chu kỳ 10 (Q7), khởi động Chu kỳ 11
 
 ## TÓM TẮT CHO CHỦ SẢN PHẨM
+- Lượt 2026-11-26: bộ Windows chạy **28/28 suite, 0 lỗi, 621,3 giây**; GUI và benchmark được bỏ qua theo phạm vi lượt chạy.
+- Python vẫn là bản chuẩn; crate Rust song song trong `rust-app/` có core domain, đọc/preflight CSV/XLSX và CLI `inspect`; launcher/hành vi Python chưa đổi.
+- Rust toolchain 1.100.0 cùng crates tối thiểu đã cài theo chấp thuận. `cargo test --offline`: 13 test đạt; `cargo check --offline`: đạt, không cảnh báo.
+- Rust CLI đã đọc 9/9 workbook `examples/real_like/`, tự dò header banner và giữ mã text có số 0 đầu. Chưa có golden so sánh mọi cell Python ↔ Rust.
+- Port Rust CHƯA đạt parity: thiếu GUI, AI/PrivacyGuard/DPAPI, preview/token/execute, thao tác ghi, Excel bridge, xuất XLSX/CSV/PDF, batch, dashboard và launcher. Không dùng thay app Python.
+- Cổng parity giữ mọi thao tác/batch/GUI/dashboard/CLI token, AI local mặc định + cloud opt-in, PrivacyGuard, DPAPI, Excel COM và preservation.
+- CẦN XÁC NHẬN BẰNG MẮT: giao diện ở 100%/150% DPI và cloud preview; GUI test không nằm trong lượt 2026-11-26.
+- Test chậm nhất: `test_real_like_plans.py` — 53 ca, 345,3 giây; đạt.
 - Đã xong **Bước 0 + Q1–Q7** trên nhánh `muse-upgrade`; **không push**, không có `STOP.txt`.
 - Bản phát hành **v0.4.0**: đồng bộ tiêu đề app, cập nhật README/RELEASES, tag cục bộ `v0.4.0`.
 - CI mới `.github/workflows/tests.yml`: 17 test không cần Excel trên Windows + Ubuntu; Windows thêm 2 bộ DPAPI/bảo mật.
@@ -17,6 +25,12 @@
 - Nhánh `muse-upgrade`, tag cục bộ `v0.4.0`; không push, không có tag remote.
 - `config.json` chứa khóa DPAPI thật, đã gitignore; **không đọc/in/commit**; test dùng heuristic/cấu hình rỗng.
 - `WINDOWS_ACCEPTANCE.md` là gói nghiệm thu cuối; `handoff/HANDOFF.md` mô tả gói cycle10.
+
+## Trạng thái port Rust (2026-11-26)
+- Đang ở Pha 2 của Chu kỳ 11. Chi tiết/cổng nghiệm thu: `cycles/CYCLE-11.md`.
+- Lệnh nhanh: `& "$env:USERPROFILE\.cargo\bin\cargo.exe" test --manifest-path rust-app\Cargo.toml --offline`.
+- CLI mẫu: `rust-app\target\debug\excel-local-lazy.exe inspect examples\real_like\bang_luong.xlsx --header-row auto --auto-heal`.
+- Bước kế: golden harness snapshot/preflight Python ↔ Rust; sau đó PrivacyGuard + preview digest/token trước khi port thao tác ghi.
 
 ## Bằng chứng chính
 - Full suite: `.work/qa-logs/run-20261104-105727.log` — 31 lệnh, 0 lỗi, 1018,7s, exit 0.

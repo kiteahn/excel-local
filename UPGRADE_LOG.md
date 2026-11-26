@@ -468,3 +468,22 @@ Việc còn dở, nói thẳng:
   - `icon.ico` (mới): biểu tượng bảng tính xanh lá theo màu app (#16a34a, lưới trắng), định dạng PNG-in-ICO 256×256, đã kiểm tra cấu trúc file trên VM.
   - `start.cmd`: tổng quát hoá cách tìm pythonw (trước đây chỉ cứng C:\Python314, máy khác sẽ rơi xuống python console hiện cửa sổ đen); giữ đường dẫn máy hiện tại ở ưu tiên đầu, thêm where pythonw và đường cài theo user, cuối cùng mới fallback python console.
   - Kiểm chứng VM: app.py không đổi code; harness GUI Xvfb chạy lại trọn luồng verify đạt sau khi đổi launcher. CHƯA kiểm chứng trên Windows: cần Kite chạy Tao-Shortcut.bat 1 lần và xác nhận shortcut + icon hiện đúng (script .bat/PowerShell không chạy được trên VM Linux).
+
+### Chu kỳ 11 — khởi động port Rust 1:1 (2026-11-26)
+- Chủ sản phẩm yêu cầu viết lại bằng Rust, giữ nguyên nguyên tắc và feature 1:1; đồng ý cài Rust toolchain và crates tối thiểu.
+- Đọc lại PROMPT_COMPANY/NEXT/ROADMAP và kiểm tra `STOP.txt`: đang ở `muse-upgrade`, không có STOP.txt. Giữ ứng dụng Python nguyên vẹn làm oracle, chưa chuyển launcher, không push.
+- Bộ Windows `run_all_tests.ps1 -SkipGui -SkipBenchmark`: lượt đầu trong sandbox có 7 lỗi do Excel COM E_ACCESSDENIED (gồm `test_batch_processing`); lượt ngoài sandbox đạt **28/28 suite, 0 lỗi, 621,3s, exit 0**. Integration: app 105 checks, read-boundary 4; real-like 53 ca/345,3s. `examples/` không đổi, không Excel mồ côi, không thư mục tạm mới. Log: `.work/qa-logs/run-20261126-133100.log`.
+- Khôi phục 5 file `results/*.json` được test sinh lại về trạng thái trước lượt chạy; không giữ các kết quả test sinh lại như thay đổi mã nguồn.
+- Cài Rust toolchain thành công qua winget: rustc/cargo 1.100.0, stable MSVC. Crate `rust-app/` được tạo; PATH hiện tại chưa nhận Rust nên dùng `C:\Users\kiet8\.cargo\bin\` trong các lệnh.
+- Tạo `cycles/CYCLE-11.md` làm parity contract. Chưa thêm crates, chưa build hay port logic; bước tiếp: chọn bộ crates tối thiểu, xây core types/token/number/verify, rồi tạo golden harness so với Python.
+- Bộ tests GUI và benchmark chưa chạy ở lượt này (`-SkipGui -SkipBenchmark`); không được xem là đã xác nhận parity giao diện/hiệu năng Rust.
+
+#### Chu kỳ 11 — tiến độ phát triển Rust (2026-11-26)
+- Theo chấp thuận của chủ sản phẩm, đã cài dependency tối thiểu cho các lớp nền. `rust-app/Cargo.lock` khóa phiên bản crates; Python app/launcher không đổi.
+- Rust đã có `Plan`, `Snapshot`, validate/action contracts, chuẩn hóa khóa/số, verify thuần; preflight và đọc OOXML CSV/XLSX; kiểm soát macro/external refs/DTD/công thức; nhận diện format ô.
+- Thêm `inspect_file` và CLI chỉ đọc: chọn sheet/header (kể cả dò banner), giữ format metadata, hash file, cắt biên bảng và auto-heal header theo hành vi gốc.
+- Kiểm chứng cuối: `cargo test --manifest-path rust-app/Cargo.toml --offline` đạt **13/13**; `cargo check --manifest-path rust-app/Cargo.toml --offline` exit 0, không cảnh báo. Rust CLI đọc **9/9** workbook `examples/real_like/`; `bang_luong.xlsx` chọn header dòng 3 và giữ `NV0001` dạng text.
+- Cargo từng tải/check thành công các crate UI/AI/Windows API đã cân nhắc theo chấp thuận, nhưng `cargo check --all-features` cảnh báo chúng chưa được module nào dùng. Đã gỡ dependency chưa dùng để giảm bloat; sẽ thêm crate theo đúng lát port tương ứng.
+- Trong thử nghiệm đã bắt và sửa việc ô null bị stringify thành `"null"`, dò header bỏ qua banner, decode OOXML entities/surrogate pairs, preserve integer numeric lexical form, và CSV tolerant ở auto-header.
+- **CHƯA ĐẠT 1:1:** chưa có golden harness so toàn bộ snapshot với Python; chưa port UI, AI, PrivacyGuard/DPAPI, flow preview/approval-token/execute, thao tác kết quả, Excel COM, output/preservation, batch, dashboard/usage, launcher và nghiệm thu GUI/Excel. Không đổi ứng dụng mặc định; không push.
+- Bước kế: golden Python ↔ Rust cho snapshot/preflight; tiếp theo PrivacyGuard và preview/token với mutation test trước mọi tính năng ghi.

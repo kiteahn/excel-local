@@ -1,0 +1,89 @@
+# Chu kỳ 11 — Port Rust với parity 1:1
+
+## Mục tiêu
+
+Chuyển Excel Local Lazy v0.6.0 từ Python sang ứng dụng Rust, giữ nguyên hành vi
+người dùng, nguyên tắc an toàn và toàn bộ tính năng đã công bố. Code Python hiện
+tại tiếp tục làm chuẩn so sánh cho tới khi bản Rust vượt cổng nghiệm thu; không
+xóa hay đổi đường khởi chạy cũ trước thời điểm đó.
+
+## Phạm vi parity bắt buộc
+
+- Các thao tác: lookup, summary (sum/avg), clean, filter + trích cột, verify
+  chỉ đọc, xử lý hàng loạt, preview, token chấp nhận, xuất XLSX/CSV/PDF tùy chọn.
+- Đọc CSV/XLSX, tiền Việt, NFC/NFD, khóa giữ số 0, header/banner, giới hạn tệp,
+  preflight nội dung nguy hiểm, bảo toàn sheet nguồn và đối soát Excel độc lập.
+- AI chỉ trả kế hoạch JSON. Mặc định Ollama loopback; cloud chỉ khi người dùng
+  chọn. Giữ PrivacyGuard, bí danh cột, xem trước payload cloud/hủy, fallback,
+  DPAPI và che bí mật trong log/lỗi.
+- Giao diện giữ luồng và các màn hình hiện có: Tổng quan, Thống kê, Lịch sử,
+  Thao tác, Động cơ AI, Báo cáo, Cài đặt; giữ batch, CSV, PDF và phím tắt.
+- Giữ CLI `awaiting_approval` và yêu cầu token khớp trước mọi thao tác ghi.
+
+## Bất biến sản phẩm
+
+AI không nhận dữ liệu hàng; file nguồn không bị sửa; mọi công thức từ template
+cố định và được đối soát độc lập trong Excel; dung sai số giữ nguyên; không log
+khóa/API/prompt/dữ liệu hàng; test chỉ dùng fixture tổng hợp và không gọi cloud;
+chỉ dọn Excel do test tạo. Không thêm tính năng hoặc đổi chính sách trong port.
+
+## Kế hoạch lát cắt
+
+1. Tạo crate Rust song song và contract types; giữ Python làm ứng dụng mặc định.
+2. Port logic thuần: chuẩn hóa khóa/số, schema + sanitize plan, validate,
+   preview digest/token và verify; so sánh golden với Python.
+3. Port đọc/preflight CSV/XLSX và PrivacyGuard; chạy lại corpus/giới hạn.
+4. Port công thức/template, Excel bridge, output, kiểm chứng và preservation.
+5. Port AI config/providers/cache/DPAPI; xác nhận local-only mặc định và payload
+   cloud đã che qua test không mạng.
+6. Port GUI/CLI/batch/usage dashboard, đóng gói Windows và launcher.
+7. Chạy toàn bộ bộ test tương đương (offline, Windows/DPAPI, Excel, UI), fuzz,
+   secret scan, rồi mới đổi launcher mặc định. Mọi chênh lệch phải được sửa hoặc
+   ghi rõ là blocker; không hạ hoặc bỏ test để đạt parity.
+
+## Tiêu chí nghiệm thu
+
+- Mỗi suite Python hiện có có đối tác Rust hoặc harness tương đương; golden
+  output khớp 100% trên fixtures, ngoại trừ trường động được canonicalize rõ.
+- Corpus PrivacyGuard không tăng số lọt/che nhầm so với mốc đã ghi; tất cả
+  token sai/hết hạn/chỉnh snapshot đều bị chặn trước khi ghi.
+- Excel thật: công thức, kết quả, báo cáo, hash nguồn và preservation khớp;
+  `examples/` không đổi, không Excel mồ côi.
+- CLI/UI giữ các luồng/tuỳ chọn đã công bố; cloud không tự bật; test không gọi
+  mạng cloud; secret scan sạch.
+- Cả bản Rust và Python có thể chạy song song cho đến khi nghiệm thu hoàn tất.
+
+## Trạng thái
+
+Đang ở Pha 2 — crate song song `rust-app/` đã có lõi domain (plan, validate,
+verify), đọc CSV, preflight/đọc giá trị XLSX, định dạng số ô, chọn sheet/header,
+phát hiện header banner và CLI `inspect`. Python vẫn là chuẩn; chưa đổi launcher.
+Toolchain 1.100.0 và crates tối thiểu đã cài theo chấp thuận của chủ sản phẩm.
+
+### Tiến độ 2026-11-26
+
+- `cargo test --manifest-path rust-app/Cargo.toml --offline`: **13 test Rust đạt**.
+- `cargo check --manifest-path rust-app/Cargo.toml --offline`: đạt, không cảnh báo.
+- Cargo từng check thành công đồ thị phụ thuộc thử nghiệm `--all-features`, nhưng
+  phát hiện UI/AI/Windows API chưa có module dùng crate; các dependency chưa dùng
+  đã được gỡ để crate chỉ mang dependency thật đang cần. Chúng sẽ được thêm lại
+  cùng lúc với port từng lớp.
+- CLI đọc 9/9 workbook `examples/real_like/` thành công; header tự dò lần lượt
+  3, 1, 1, 1, 3, 3, 3, 4, 3; giữ mã `NV0001` dạng text và số Excel dạng số.
+- Chưa có golden harness đối chiếu mọi giá trị với Python; chưa có GUI, AI,
+  PrivacyGuard/DPAPI, preview-token-execute, Excel bridge, output XLSX/CSV/PDF,
+  batch, dashboard/usage, đóng gói hay launcher Rust. Đây là blocker nghiệm thu,
+  không được quảng bá bản Rust là parity hoặc dùng thay app Python.
+- Sai lệch vừa phát hiện/sửa trong Rust: null header thành chuỗi `"null"`, dò
+  header banner và phân biệt CSV strict/tolerant khi bật auto header. Cần tiếp tục
+  thêm golden fixtures trước khi port các thao tác ghi.
+
+### Việc kế tiếp
+
+1. Xây golden harness Python ↔ Rust cho inspect/preflight/snapshot; bổ sung CSV
+   banner, XLSX shared/inline string, số, boolean, công thức và format ngày/0 đầu.
+2. Port PrivacyGuard, schema/sanitize JSON, preview digest/token; mutation test
+   bảo đảm token sai, hết hạn hoặc snapshot đổi đều chặn trước mọi thao tác ghi.
+3. Sau đó mới port thao tác thuần và template đầu ra; giữ bất biến không sửa nguồn.
+4. Port AI/providers/DPAPI và GUI/Excel bridge theo các cổng riêng; chỉ đổi
+   launcher sau toàn bộ tiêu chí nghiệm thu ở đầu tài liệu đều đạt.
