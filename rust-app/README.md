@@ -18,11 +18,23 @@ preflight rejects unsafe packages and formulas before loading values. The
 supported command options are `--sheet`, `--header-row N|auto`, `--lenient`,
 and `--auto-heal`.
 
+The `verify` action has a two-step CLI flow. Inspect the preview and copy its
+approval token, then pass that token to the matching execute command:
+
+```powershell
+excel-local-lazy verify-preview source.xlsx reference.xlsx --key "Mã SV" --ref-key "MSSV" --columns "Họ tên, Điểm" --output-dir .\output
+excel-local-lazy verify-execute source.xlsx reference.xlsx --key "Mã SV" --ref-key "MSSV" --columns "Họ tên, Điểm" --output-dir .\output --approve <token>
+```
+
+The command rechecks the token and both source hashes before writing its CSV
+and JSON reports. A stale or modified preview is rejected.
+
 ## Current scope
 
-The crate contains domain validation/normalization and proposal sanitization, verify reconciliation,
+The crate contains domain validation/normalization and proposal sanitization,
+verify reconciliation with a Python-matched preview/token and CSV/JSON report,
 CSV/XLSX reading and preflight, the read-only inspect CLI, and a Rust
-PrivacyGuard matched against the Python 212-case synthetic corpus. UI/AI
-providers, DPAPI, preview/approval-token/execute, output writing, Excel
-verification, batch, reports, and usage dashboard are not ported yet. Those
-gates and parity rules are tracked in `../cycles/CYCLE-11.md`.
+PrivacyGuard matched against the Python 212-case synthetic corpus. Other
+actions' preview/output, UI/AI providers, DPAPI, Excel verification, batch,
+PDF, and usage dashboard are not ported yet. Those gates and parity rules are
+tracked in `../cycles/CYCLE-11.md`.

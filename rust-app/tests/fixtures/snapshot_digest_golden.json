@@ -1,0 +1,48 @@
+{
+  "source": {
+    "headers": [
+      "Mã",
+      "Tên"
+    ],
+    "data": [
+      [
+        "001",
+        "An"
+      ],
+      [
+        null,
+        1.0
+      ]
+    ],
+    "metadata": {
+      "sheets": {
+        "Data": {
+          "formats": {
+            "A2": "000"
+          }
+        }
+      }
+    }
+  },
+  "reference": {
+    "headers": [
+      "Mã",
+      "Điểm"
+    ],
+    "data": [
+      [
+        "001",
+        9.5
+      ]
+    ],
+    "metadata": {
+      "sheets": {
+        "Ref": {
+          "formats": {}
+        }
+      }
+    }
+  },
+  "encoded": "[{\"data\": [[\"001\", \"An\"], [null, 1.0]], \"headers\": [\"Mã\", \"Tên\"], \"metadata\": {\"sheets\": {\"Data\": {\"formats\": {\"A2\": \"000\"}}}}}, {\"data\": [[\"001\", 9.5]], \"headers\": [\"Mã\", \"Điểm\"], \"metadata\": {\"sheets\": {\"Ref\": {\"formats\": {}}}}}]",
+  "sha256": "3b74290532ee95cadd6254b44f4b165b2fa58f19aa5beb753372db810c5f07ee"
+}

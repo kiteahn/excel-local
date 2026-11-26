@@ -489,3 +489,6 @@ Việc còn dở, nói thẳng:
 - Bước kế: golden Python ↔ Rust cho snapshot/preflight; tiếp theo PrivacyGuard và preview/token với mutation test trước mọi tính năng ghi.
 - Lát bảo mật tiếp theo: Rust PrivacyGuard (che PII prompt/header, khôi phục alias, mask key và lỗi) được đối chiếu chính xác **212/212** ca prompt synthetic với Python. `cargo test` đạt 15/15. Chỉ thêm `regex`; chưa có provider hay gọi mạng. PrivacyGuard chưa nối AI vì provider Rust chưa được port.
 - Port `sanitize_plan` cho phép xử lý proposal có quy tắc action/fuzzy columns/agg/projection tương ứng Python; regression Rust đạt **16/16**. Chưa nối AI, preview/token hoặc hành vi ghi.
+- Thêm serializer JSON/hash theo đúng Python để tạo snapshot digest + approval token; golden verify preview khớp payload Python. Port `verify-preview` / `verify-execute`: kiểm token và hash nguồn, xuất báo cáo CSV UTF-8 BOM/CRLF + JSON mà không sửa nguồn. Sai token hoặc file đổi sau preview đều bị chặn trước khi tạo output.
+- CLI E2E trên `examples/real_like/bang_luong.xlsx`: 80 dòng khớp, 0 lệch, báo cáo được tạo rồi dọn khỏi `.work`. Test xác nhận CSV byte-for-byte, hash nguồn, token sai và nguồn sửa; **21/21** Rust tests + cargo check đạt.
+- Rust chưa parity tổng thể: UI, AI/provider, DPAPI, lookup/summary/clean/filter và workbook/PDF output, Excel bridge, batch, dashboard, launcher chưa port.

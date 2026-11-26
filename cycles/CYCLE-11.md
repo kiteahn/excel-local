@@ -57,12 +57,14 @@ chỉ dọn Excel do test tạo. Không thêm tính năng hoặc đổi chính s
 
 Đang ở Pha 2 — crate song song `rust-app/` đã có lõi domain (plan, validate,
 verify), đọc CSV, preflight/đọc giá trị XLSX, định dạng số ô, chọn sheet/header,
-phát hiện header banner và CLI `inspect`. Python vẫn là chuẩn; chưa đổi launcher.
+phát hiện header banner, PrivacyGuard, sanitize proposal, snapshot digest,
+preview/token/execute cho verify và CLI hai bước. Python vẫn là chuẩn; launcher
+chưa đổi.
 Toolchain 1.100.0 và crates tối thiểu đã cài theo chấp thuận của chủ sản phẩm.
 
 ### Tiến độ 2026-11-26
 
-- `cargo test --manifest-path rust-app/Cargo.toml --offline`: **16 test Rust đạt**.
+- `cargo test --manifest-path rust-app/Cargo.toml --offline`: **21 test Rust đạt**.
 - `cargo check --manifest-path rust-app/Cargo.toml --offline`: đạt, không cảnh báo.
 - Cargo từng check thành công đồ thị phụ thuộc thử nghiệm `--all-features`, nhưng
   phát hiện UI/AI/Windows API chưa có module dùng crate; các dependency chưa dùng
@@ -70,8 +72,10 @@ Toolchain 1.100.0 và crates tối thiểu đã cài theo chấp thuận của c
   cùng lúc với port từng lớp.
 - CLI đọc 9/9 workbook `examples/real_like/` thành công; header tự dò lần lượt
   3, 1, 1, 1, 3, 3, 3, 4, 3; giữ mã `NV0001` dạng text và số Excel dạng số.
-- Chưa có golden harness đối chiếu mọi giá trị với Python; chưa có GUI, AI,
-  providers/DPAPI, preview-token-execute, Excel bridge, output XLSX/CSV/PDF,
+- Verify preview/token/report khớp golden Python; CLI E2E trên workbook mẫu đạt
+  80 dòng khớp, 0 lệch. CSV output kiểm byte-for-byte BOM + CRLF.
+- Chưa có golden harness toàn bộ snapshot/file corpus với Python; chưa có GUI,
+  AI, providers/DPAPI, Excel bridge, lookup/summary/clean/filter XLSX/PDF output,
   batch, dashboard/usage, đóng gói hay launcher Rust. Đây là blocker nghiệm thu,
   không được quảng bá bản Rust là parity hoặc dùng thay app Python.
 - Sai lệch vừa phát hiện/sửa trong Rust: null header thành chuỗi `"null"`, dò
@@ -80,13 +84,13 @@ Toolchain 1.100.0 và crates tối thiểu đã cài theo chấp thuận của c
 
 ### Việc kế tiếp
 
-1. Xây golden harness Python ↔ Rust cho inspect/preflight/snapshot; bổ sung CSV
-   banner, XLSX shared/inline string, số, boolean, công thức và format ngày/0 đầu.
-2. Port schema/sanitize JSON, preview digest/token; mutation test bảo đảm token
-   sai, hết hạn hoặc snapshot đổi đều chặn trước mọi thao tác ghi.
-3. Sau đó mới port thao tác thuần và template đầu ra; giữ bất biến không sửa nguồn.
-4. Port AI/providers/DPAPI và GUI/Excel bridge theo các cổng riêng; chỉ đổi
-   launcher sau toàn bộ tiêu chí nghiệm thu ở đầu tài liệu đều đạt.
+1. Xây golden harness toàn corpus inspect/preflight/snapshot Python ↔ Rust; ghim
+   type/format của cell và metadata trên từng workbook mẫu.
+2. Port preview + output lookup/summary/clean/filter; golden + token mutation cho
+   từng action, tuyệt đối không sửa nguồn.
+3. Port AI/providers/PrivacyGuard pipeline/DPAPI rồi GUI/Excel bridge, batch,
+   dashboard và đóng gói qua các cổng riêng.
+4. Chỉ đổi launcher sau mọi tiêu chí nghiệm thu ở đầu tài liệu đều đạt.
 
 ### Bổ sung PrivacyGuard (2026-11-26)
 
@@ -108,3 +112,14 @@ Toolchain 1.100.0 và crates tối thiểu đã cài theo chấp thuận của c
 - Kiểm tra hồi quy 8 hành vi kế hoạch; `cargo test --offline` đạt **16/16**.
 - Chưa nối với provider và chưa triển khai preview/approval token; chưa có lệnh
   ghi nào ở Rust nên bước này không thay đổi workbook.
+
+### Luồng verify có token và báo cáo (2026-11-26)
+
+- JSON serializer, snapshot digest và approval token khớp golden Python.
+- Port preview verify và `execute_verify`: kiểm token trước khi tạo output, hash
+  hai nguồn trước/sau, xuất CSV UTF-8 BOM + CRLF và JSON; từ chối token sai/file
+  đổi sau preview; test xác nhận không sửa nguồn.
+- CLI `verify-preview` hiển thị token; `verify-execute` bắt buộc `--approve`.
+  Smoke E2E trên `bang_luong.xlsx`: 80 dòng khớp, 0 lệch; báo cáo test được dọn.
+- `cargo test --offline` **21/21**, `cargo check` đạt. Chưa port lookup/summary/
+  clean/filter, GUI, providers/DPAPI, Excel bridge, XLSX/PDF output, batch.

@@ -3,10 +3,11 @@
 ## TÓM TẮT CHO CHỦ SẢN PHẨM
 - Lượt 2026-11-26: bộ Windows chạy **28/28 suite, 0 lỗi, 621,3 giây**; GUI và benchmark được bỏ qua theo phạm vi lượt chạy.
 - Python vẫn là bản chuẩn; crate Rust song song trong `rust-app/` có core domain, đọc/preflight CSV/XLSX và CLI `inspect`; launcher/hành vi Python chưa đổi.
-- Rust toolchain 1.100.0 cùng crates tối thiểu đã cài theo chấp thuận. `cargo test --offline`: 16 test đạt; `cargo check --offline`: đạt, không cảnh báo.
+- Rust toolchain 1.100.0 cùng crates tối thiểu đã cài theo chấp thuận. `cargo test --offline`: 21 test đạt; `cargo check --offline`: đạt, không cảnh báo.
 - Rust CLI đã đọc 9/9 workbook `examples/real_like/`, tự dò header banner và giữ mã text có số 0 đầu. Chưa có golden so sánh mọi cell Python ↔ Rust.
 - PrivacyGuard Rust khớp chính xác 212/212 prompt synthetic Python; CHƯA nối vào AI vì provider chưa port.
-- Port Rust CHƯA đạt parity: thiếu GUI, AI providers/DPAPI, preview/token/execute, thao tác ghi, Excel bridge, xuất XLSX/CSV/PDF, batch, dashboard và launcher. Không dùng thay app Python.
+- Rust đã port PrivacyGuard (212/212), sanitize proposal, snapshot digest/approval token và luồng verify preview/execute xuất CSV+JSON. Preview khớp golden Python; E2E mẫu 80 dòng khớp, 0 lệch.
+- Port Rust CHƯA đạt parity: thiếu GUI, AI providers/DPAPI, lookup/summary/clean/filter outputs, Excel bridge, XLSX/PDF, batch, dashboard và launcher. Không dùng thay app Python.
 - Cổng parity giữ mọi thao tác/batch/GUI/dashboard/CLI token, AI local mặc định + cloud opt-in, PrivacyGuard, DPAPI, Excel COM và preservation.
 - CẦN XÁC NHẬN BẰNG MẮT: giao diện ở 100%/150% DPI và cloud preview; GUI test không nằm trong lượt 2026-11-26.
 - Test chậm nhất: `test_real_like_plans.py` — 53 ca, 345,3 giây; đạt.
@@ -31,7 +32,7 @@
 - Đang ở Pha 2 của Chu kỳ 11. Chi tiết/cổng nghiệm thu: `cycles/CYCLE-11.md`.
 - Lệnh nhanh: `& "$env:USERPROFILE\.cargo\bin\cargo.exe" test --manifest-path rust-app\Cargo.toml --offline`.
 - CLI mẫu: `rust-app\target\debug\excel-local-lazy.exe inspect examples\real_like\bang_luong.xlsx --header-row auto --auto-heal`.
-- Rust đã port PrivacyGuard và sanitize proposal; PrivacyGuard khớp 212/212 prompt Python. Bước kế: snapshot digest + preview/approval token tương thích và mutation tests trước mọi thao tác ghi.
+- Bước kế: mở rộng golden inspect/snapshot trên toàn workbook corpus, rồi port preview/output lookup, summary, clean, filter; giữ lại cổng token/hash.
 
 ## Bằng chứng chính
 - Full suite: `.work/qa-logs/run-20261104-105727.log` — 31 lệnh, 0 lỗi, 1018,7s, exit 0.

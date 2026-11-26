@@ -5,7 +5,7 @@ use chrono::{Duration, NaiveDate};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use unicode_normalization::UnicodeNormalization;
@@ -833,6 +833,159 @@ pub fn json_sha256(value: &Value) -> Result<String, String> {
     Ok(hex(&Sha256::digest(bytes)))
 }
 
+/// Serialize JSON like Python's `json.dumps(ensure_ascii=False, sort_keys=True)`
+/// and hash it for preview approval contracts.
+pub fn python_json_sha256(value: &Value) -> Result<String, String> {
+    let mut encoded = String::new();
+    write_python_json(value, &mut encoded)?;
+    Ok(hex(&Sha256::digest(encoded.as_bytes())))
+}
+
+fn write_python_json(value: &Value, output: &mut String) -> Result<(), String> {
+    match value {
+        Value::Null => output.push_str("null"),
+        Value::Bool(value) => output.push_str(if *value { "true" } else { "false" }),
+        Value::Number(value) => {
+            if value.is_f64() {
+                output.push_str(&python_float(value.as_f64().ok_or("invalid JSON float")?));
+            } else {
+                output.push_str(&value.to_string());
+            }
+        }
+        Value::String(value) => {
+            output.push_str(&serde_json::to_string(value).map_err(|error| error.to_string())?)
+        }
+        Value::Array(values) => {
+            output.push('[');
+            for (index, value) in values.iter().enumerate() {
+                if index > 0 {
+                    output.push_str(", ");
+                }
+                write_python_json(value, output)?;
+            }
+            output.push(']');
+        }
+        Value::Object(values) => {
+            output.push('{');
+            for (index, (key, value)) in values.iter().enumerate() {
+                if index > 0 {
+                    output.push_str(", ");
+                }
+                output.push_str(&serde_json::to_string(key).map_err(|error| error.to_string())?);
+                output.push_str(": ");
+                write_python_json(value, output)?;
+            }
+            output.push('}');
+        }
+    }
+    Ok(())
+}
+
+fn python_float(value: f64) -> String {
+    if !value.is_finite() {
+        return "NaN".to_owned();
+    }
+    let raw = value.to_string();
+    if value == 0.0 {
+        return if value.is_sign_negative() {
+            "-0.0"
+        } else {
+            "0.0"
+        }
+        .to_owned();
+    }
+    let (negative, positive) = raw
+        .strip_prefix('-')
+        .map_or((false, raw.as_str()), |value| (true, value));
+    let (mantissa, raw_exponent) = positive
+        .split_once(['e', 'E'])
+        .map_or((positive, 0i32), |(base, exponent)| {
+            (base, exponent.parse().unwrap_or(0))
+        });
+    let decimal_at = mantissa.find('.').unwrap_or(mantissa.len()) as i32;
+    let mut digits: String = mantissa
+        .chars()
+        .filter(|character| *character != '.')
+        .collect();
+    let leading = digits.bytes().take_while(|byte| *byte == b'0').count();
+    digits.drain(..leading);
+    let mut exponent = raw_exponent + decimal_at - leading as i32 - 1;
+    while digits.len() > 1 && digits.ends_with('0') {
+        digits.pop();
+    }
+    let mut result = String::new();
+    if negative {
+        result.push('-');
+    }
+    if exponent < -4 || exponent >= 16 {
+        result.push(digits.as_bytes()[0] as char);
+        if digits.len() > 1 {
+            result.push('.');
+            result.push_str(&digits[1..]);
+        }
+        result.push('e');
+        if exponent >= 0 {
+            result.push('+');
+        }
+        let exponent_string = exponent.to_string();
+        if exponent < 0 && exponent_string.len() == 2 {
+            result.push_str("-0");
+            result.push_str(&exponent_string[1..]);
+        } else if exponent >= 0 && exponent_string.len() == 1 {
+            result.push('0');
+            result.push_str(&exponent_string);
+        } else {
+            result.push_str(&exponent_string);
+        }
+        return result;
+    }
+    exponent += 1;
+    if exponent <= 0 {
+        result.push_str("0.");
+        result.push_str(&"0".repeat((-exponent) as usize));
+        result.push_str(&digits);
+    } else if exponent as usize >= digits.len() {
+        result.push_str(&digits);
+        result.push_str(&"0".repeat(exponent as usize - digits.len()));
+        result.push_str(".0");
+    } else {
+        let point = exponent as usize;
+        result.push_str(&digits[..point]);
+        result.push('.');
+        result.push_str(&digits[point..]);
+    }
+    result
+}
+
+pub fn snapshot_digest(source: &Snapshot, reference: Option<&Snapshot>) -> Result<String, String> {
+    fn selected(snapshot: Option<&Snapshot>) -> Value {
+        snapshot.map_or(Value::Null, |snapshot| {
+            json!({
+                "headers": snapshot.headers,
+                "data": snapshot.data,
+                "metadata": snapshot.metadata,
+            })
+        })
+    }
+    python_json_sha256(&json!([selected(Some(source)), selected(reference)]))
+}
+
+pub fn approval_token(preview_without_token: &Value) -> Result<String, String> {
+    python_json_sha256(preview_without_token)
+}
+
+pub fn require_approval(preview_without_token: &Value, submitted: &str) -> Result<(), String> {
+    let expected = approval_token(preview_without_token)?;
+    if submitted == expected {
+        Ok(())
+    } else {
+        Err(
+            "Thiếu chấp nhận hoặc bản xem trước đã đổi; cần kiểm tra kết quả dự kiến lại."
+                .to_owned(),
+        )
+    }
+}
+
 pub fn run_verify(
     source: &Snapshot,
     reference: &Snapshot,
@@ -1430,6 +1583,63 @@ mod tests {
         assert_eq!(
             json_sha256(&json!({"b": 2, "a": "á"})).unwrap(),
             "3175300556c94028e0a85ea7a35d46eea0093fe6cf25c6bd0e55dda7f52dde65"
+        );
+    }
+
+    #[test]
+    fn python_approval_serialization_matches_python_golden_vectors() {
+        let vectors: Vec<Value> =
+            serde_json::from_str(include_str!("../tests/fixtures/python_json_golden.json"))
+                .unwrap();
+        for vector in vectors {
+            let value = &vector["value"];
+            let mut encoded = String::new();
+            write_python_json(value, &mut encoded).unwrap();
+            assert_eq!(encoded, vector["encoded"].as_str().unwrap());
+            assert_eq!(python_json_sha256(value).unwrap(), vector["sha256"]);
+            assert_eq!(approval_token(value).unwrap(), vector["sha256"]);
+        }
+    }
+
+    #[test]
+    fn approval_rejects_wrong_or_mutated_preview() {
+        let mut preview = json!({
+            "plan": {"action":"verify", "key":"Mã SV"},
+            "source": {"hash":"source-hash"},
+            "stats": {"matched_rows":1},
+        });
+        let accepted = approval_token(&preview).unwrap();
+        assert!(require_approval(&preview, &accepted).is_ok());
+        assert!(require_approval(&preview, "wrong-token").is_err());
+        preview["stats"]["matched_rows"] = json!(2);
+        assert!(require_approval(&preview, &accepted).is_err());
+    }
+
+    #[test]
+    fn snapshot_digest_matches_python_selected_snapshot_contract() {
+        let golden: Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/snapshot_digest_golden.json"
+        ))
+        .unwrap();
+        let make_snapshot = |value: &Value, path: &str, sheet: &str| Snapshot {
+            path: path.to_owned(),
+            sheet: sheet.to_owned(),
+            hash: "not-in-snapshot-digest".to_owned(),
+            header_row: 1,
+            column_offset: 0,
+            headers: serde_json::from_value(value["headers"].clone()).unwrap(),
+            data: serde_json::from_value(value["data"].clone()).unwrap(),
+            metadata: value["metadata"].clone(),
+        };
+        let source = make_snapshot(&golden["source"], "source.csv", "Data");
+        let reference = make_snapshot(&golden["reference"], "reference.csv", "Ref");
+        assert_eq!(
+            snapshot_digest(&source, Some(&reference)).unwrap(),
+            golden["sha256"]
+        );
+        assert_ne!(
+            snapshot_digest(&source, None).unwrap(),
+            snapshot_digest(&source, Some(&reference)).unwrap()
         );
     }
 

@@ -25,14 +25,14 @@ pub fn inspect_file(
         return Err("File vượt giới hạn 80 MB của v1.".to_owned());
     }
 
-    let (sheet_names, raw_sheets, formats) = match extension.as_str() {
+    let (sheet_names, raw_sheets, formats, is_csv) = match extension.as_str() {
         "csv" => {
             let rows = crate::csv_io::load_csv(&path, !lenient && header_row != 0)?
                 .into_iter()
                 .map(|row| row.into_iter().map(Value::String).collect())
                 .collect();
             let sheets = BTreeMap::from([("CSV".to_owned(), rows)]);
-            (vec!["CSV".to_owned()], sheets, BTreeMap::new())
+            (vec!["CSV".to_owned()], sheets, BTreeMap::new(), true)
         }
         "xlsx" => {
             let (metadata, cells) = crate::xlsx::load_xlsx(&path, lenient)?;
@@ -46,7 +46,7 @@ pub fn inspect_file(
                 .into_iter()
                 .map(|(name, meta)| (name, meta.formats))
                 .collect();
-            (names, sheets, formats)
+            (names, sheets, formats, false)
         }
         "xls" | "xlsm" | "xlsb" => {
             return Err("V1 chỉ nhận XLSX hoặc CSV; XLS/XLSM/XLSB chưa được hỗ trợ.".to_owned());
@@ -113,14 +113,20 @@ pub fn inspect_file(
                 .collect()
         })
         .collect();
-    let sheet_formats = formats.get(&selected).cloned().unwrap_or_default();
-    let mut sheet_metadata = Map::new();
-    sheet_metadata.insert(
-        "formats".to_owned(),
-        serde_json::to_value(sheet_formats).unwrap_or(Value::Null),
-    );
     let mut sheets_metadata = Map::new();
-    sheets_metadata.insert(selected.clone(), Value::Object(sheet_metadata));
+    if is_csv {
+        sheets_metadata.insert(selected.clone(), Value::Object(Map::new()));
+    } else {
+        for name in &sheet_names {
+            let mut sheet_metadata = Map::new();
+            sheet_metadata.insert(
+                "formats".to_owned(),
+                serde_json::to_value(formats.get(name).cloned().unwrap_or_default())
+                    .unwrap_or(Value::Null),
+            );
+            sheets_metadata.insert(name.clone(), Value::Object(sheet_metadata));
+        }
+    }
     let mut metadata = Map::new();
     metadata.insert("sheets".to_owned(), Value::Object(sheets_metadata));
     Ok(Snapshot {
