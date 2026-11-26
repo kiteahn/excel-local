@@ -1,0 +1,850 @@
+[
+  [
+    "Lọc sinh viên có SĐT 0901234567",
+    "Lọc sinh viên có SĐT [SDT_AN_DANH]"
+  ],
+  [
+    "SĐT của cán sự: 0356789012",
+    "SĐT của cán sự: [SDT_AN_DANH]"
+  ],
+  [
+    "Liên hệ 0523456789 để nhận lớp",
+    "Liên hệ [SDT_AN_DANH] để nhận lớp"
+  ],
+  [
+    "Liên hệ 0703456789 để nhận lớp",
+    "Liên hệ [SDT_AN_DANH] để nhận lớp"
+  ],
+  [
+    "Liên hệ 0813456789 để nhận lớp",
+    "Liên hệ [SDT_AN_DANH] để nhận lớp"
+  ],
+  [
+    "SĐT +84901234567 cần đối chiếu",
+    "SĐT [SDT_AN_DANH] cần đối chiếu"
+  ],
+  [
+    "SĐT (+84) 901 234 567 cần đối chiếu",
+    "SĐT [SDT_AN_DANH] cần đối chiếu"
+  ],
+  [
+    "SĐT 0901.234.567 cần đối chiếu",
+    "SĐT [SDT_AN_DANH] cần đối chiếu"
+  ],
+  [
+    "SĐT 0901-234-567 cần đối chiếu",
+    "SĐT [SDT_AN_DANH] cần đối chiếu"
+  ],
+  [
+    "SĐT 0901 234 567 cần đối chiếu",
+    "SĐT [SDT_AN_DANH] cần đối chiếu"
+  ],
+  [
+    "SĐT 84901234567 cần đối chiếu",
+    "SĐT [SDT_AN_DANH] cần đối chiếu"
+  ],
+  [
+    "Tìm CCCD 079201004567 trong danh sách",
+    "Tìm CCCD [CCCD_AN_DANH] trong danh sách"
+  ],
+  [
+    "Tìm CCCD 001234567890 trong danh sách",
+    "Tìm CCCD [CCCD_AN_DANH] trong danh sách"
+  ],
+  [
+    "Tìm CMND 241567891 trong danh sách",
+    "Tìm CMND [CMND_AN_DANH] trong danh sách"
+  ],
+  [
+    "Số căn cước: 079 201 004 567",
+    "Số căn cước: [STK_AN_DANH]"
+  ],
+  [
+    "Đối chiếu MST 0123456789 của đơn vị",
+    "Đối chiếu MST [MST_AN_DANH] của đơn vị"
+  ],
+  [
+    "Đối chiếu MST 0123456789-001 của chi nhánh",
+    "Đối chiếu MST [MST_AN_DANH] của chi nhánh"
+  ],
+  [
+    "Chuyển khoản STK 0123456789012 ngân hàng A",
+    "Chuyển khoản STK [STK_AN_DANH] ngân hàng A"
+  ],
+  [
+    "Chuyển khoản STK 1234567890123456 ngân hàng A",
+    "Chuyển khoản STK [STK_AN_DANH] ngân hàng A"
+  ],
+  [
+    "STK 0123 4567 8901 2 nhận học phí",
+    "STK [STK_AN_DANH] nhận học phí"
+  ],
+  [
+    "Gửi cho nguyen.van.a@example.com giúp tôi",
+    "Gửi cho [EMAIL_AN_DANH] giúp tôi"
+  ],
+  [
+    "Gửi cho an+lop@example.edu.vn giúp tôi",
+    "Gửi cho [EMAIL_AN_DANH] giúp tôi"
+  ],
+  [
+    "Email: NguyenVanA@Example.COM",
+    "Email: [EMAIL_AN_DANH]"
+  ],
+  [
+    "Dùng khóa sk-1234567890abcdefghijABCD để gọi API",
+    "Dùng khóa [KEY_AN_DANH] để gọi API"
+  ],
+  [
+    "Header Authorization: Bearer abcDEF123456.ghi-789",
+    "Header Authorization: [KEY_AN_DANH]"
+  ],
+  [
+    "mật khẩu: abc123xyz",
+    "[MAT_KHAU_AN_DANH]"
+  ],
+  [
+    "password=Hunter2! cho tài khoản",
+    "[MAT_KHAU_AN_DANH] cho tài khoản"
+  ],
+  [
+    "Mật khẩu của hệ thống là Sup3rSecret",
+    "[MAT_KHAU_AN_DANH]"
+  ],
+  [
+    "Tìm sinh viên Nguyễn Văn An trong lớp",
+    "Tìm sinh viên [TEN_AN_DANH] trong lớp"
+  ],
+  [
+    "Hỏi cô Trần Thu Hằng về điểm",
+    "Hỏi cô [TEN_AN_DANH] về điểm"
+  ],
+  [
+    "Anh Phạm Quốc Bảo phụ trách file này",
+    "Anh [TEN_AN_DANH] phụ trách file này"
+  ],
+  [
+    "Cho tôi hồ sơ của Nguyễn Văn An",
+    "Cho tôi hồ sơ của [TEN_AN_DANH]"
+  ],
+  [
+    "Cho tôi hồ sơ của nguyen van an",
+    "Cho tôi hồ sơ của [TEN_AN_DANH]"
+  ],
+  [
+    "Hồ sơ của Đặng Thị Hồng Nhung cần xem",
+    "Hồ sơ của [TEN_AN_DANH] cần xem"
+  ],
+  [
+    "Liên hệ Phạm Minh Tuấn ngay hôm nay",
+    "Liên hệ [TEN_AN_DANH] ngay hôm nay"
+  ],
+  [
+    "Cập nhật điểm cho Lê Thị Mai Anh",
+    "Cập nhật điểm cho [TEN_AN_DANH]"
+  ],
+  [
+    "Danh sách lớp có Vũ Đức Long",
+    "Danh sách lớp có [TEN_AN_DANH]"
+  ],
+  [
+    "Báo cáo của nguyen thi lan anh",
+    "Báo cáo của [TEN_AN_DANH]"
+  ],
+  [
+    "Nhập điểm của trần thi thu ha",
+    "Nhập điểm của [TEN_AN_DANH]"
+  ],
+  [
+    "Hỏi Nguyễn Hoàng Nam về lịch thi",
+    "Hỏi [TEN_AN_DANH] về lịch thi"
+  ],
+  [
+    "Nguyễn Thị Minh Khai nộp báo cáo",
+    "[TEN_AN_DANH] nộp báo cáo"
+  ],
+  [
+    "Gửi thư cho Hoàng Minh Quân",
+    "Gửi thư cho [TEN_AN_DANH]"
+  ],
+  [
+    "Gọi 0323456789 giúp tôi",
+    "Gọi [SDT_AN_DANH] giúp tôi"
+  ],
+  [
+    "Gọi 0563456789 giúp tôi",
+    "Gọi [SDT_AN_DANH] giúp tôi"
+  ],
+  [
+    "Gọi 0773456789 giúp tôi",
+    "Gọi [SDT_AN_DANH] giúp tôi"
+  ],
+  [
+    "Gọi 0963456789 giúp tôi",
+    "Gọi [SDT_AN_DANH] giúp tôi"
+  ],
+  [
+    "CCCD 012345678901 của cán bộ",
+    "CCCD [CCCD_AN_DANH] của cán bộ"
+  ],
+  [
+    "CMND 123456789 nộp bản sao",
+    "CMND [CMND_AN_DANH] nộp bản sao"
+  ],
+  [
+    "Số định danh 079201004568 cần xác minh",
+    "Số định danh [CCCD_AN_DANH] cần xác minh"
+  ],
+  [
+    "MST 0312345678 của công ty",
+    "MST [MST_AN_DANH] của công ty"
+  ],
+  [
+    "Mã số thuế 0123456789-002 chi nhánh",
+    "Mã số thuế [MST_AN_DANH] chi nhánh"
+  ],
+  [
+    "STK 19034567890123 tại ngân hàng",
+    "STK [STK_AN_DANH] tại ngân hàng"
+  ],
+  [
+    "Tài khoản 012345678901234567 của lớp",
+    "Tài khoản [STK_AN_DANH] của lớp"
+  ],
+  [
+    "STK 0123-4567-8901-2 của lớp",
+    "STK [STK_AN_DANH] của lớp"
+  ],
+  [
+    "Liên hệ TRAN.THI.B@Example.EDU.VN nhé",
+    "Liên hệ [EMAIL_AN_DANH] nhé"
+  ],
+  [
+    "Địa chỉ mail: lop.truong+2026@example.org",
+    "Địa chỉ mail: [EMAIL_AN_DANH]"
+  ],
+  [
+    "API key là sk-abcdefghijklmnopqrstuvwx gọi cloud",
+    "API key là [KEY_AN_DANH] gọi cloud"
+  ],
+  [
+    "Dùng token=ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+    "Dùng [MAT_KHAU_AN_DANH]"
+  ],
+  [
+    "Mật khẩu là MatKhauMoi#2026",
+    "[MAT_KHAU_AN_DANH]"
+  ],
+  [
+    "password: P@ssw0rd2026 cho wifi",
+    "[MAT_KHAU_AN_DANH] cho wifi"
+  ],
+  [
+    "SĐT 0333456789 của lớp trưởng",
+    "SĐT [SDT_AN_DANH] của lớp trưởng"
+  ],
+  [
+    "SĐT 0583456789 của lớp trưởng",
+    "SĐT [SDT_AN_DANH] của lớp trưởng"
+  ],
+  [
+    "SĐT 0793456789 của lớp trưởng",
+    "SĐT [SDT_AN_DANH] của lớp trưởng"
+  ],
+  [
+    "SĐT 0823456789 của lớp trưởng",
+    "SĐT [SDT_AN_DANH] của lớp trưởng"
+  ],
+  [
+    "SĐT 0853456789 của lớp trưởng",
+    "SĐT [SDT_AN_DANH] của lớp trưởng"
+  ],
+  [
+    "SĐT 0883456789 của lớp trưởng",
+    "SĐT [SDT_AN_DANH] của lớp trưởng"
+  ],
+  [
+    "SĐT 0993456789 của lớp trưởng",
+    "SĐT [SDT_AN_DANH] của lớp trưởng"
+  ],
+  [
+    "CMND 987654321 trong hồ sơ",
+    "CMND [CMND_AN_DANH] trong hồ sơ"
+  ],
+  [
+    "CCCD 079099001122 khi nhập học",
+    "CCCD [CCCD_AN_DANH] khi nhập học"
+  ],
+  [
+    "STK 9704366801234567 của trường",
+    "STK [STK_AN_DANH] của trường"
+  ],
+  [
+    "STK 012345678901234 tại ngân hàng B",
+    "STK [STK_AN_DANH] tại ngân hàng B"
+  ],
+  [
+    "MST 0101234567-001 của công ty",
+    "MST [MST_AN_DANH] của công ty"
+  ],
+  [
+    "Email: sinhvien2026@hcmut.edu.vn",
+    "Email: [EMAIL_AN_DANH]"
+  ],
+  [
+    "Mật khẩu wifi là Wifi@2026",
+    "[MAT_KHAU_AN_DANH]"
+  ],
+  [
+    "token: abcDEF123456ghi",
+    "[MAT_KHAU_AN_DANH]"
+  ],
+  [
+    "Gửi cho Nguyễn Thị Thu Trang bản điểm",
+    "Gửi cho [TEN_AN_DANH] bản điểm"
+  ],
+  [
+    "Phụ trách là Đỗ Minh Khang",
+    "Phụ trách là [TEN_AN_DANH]"
+  ],
+  [
+    "Liên hệ Bùi Thị Ánh Tuyết ngay",
+    "Liên hệ [TEN_AN_DANH] ngay"
+  ],
+  [
+    "Hồ sơ của Lê Minh cần xem",
+    "Hồ sơ của Lê Minh cần xem"
+  ],
+  [
+    "Hồ sơ của Y Blô Niê cần xem",
+    "Hồ sơ của Y Blô Niê cần xem"
+  ],
+  [
+    "Số liên lạc 0912345678 của phụ huynh",
+    "Số liên lạc [SDT_AN_DANH] của phụ huynh"
+  ],
+  [
+    "Gọi lại cho 0945678901 sau 8h",
+    "Gọi lại cho [SDT_AN_DANH] sau 8h"
+  ],
+  [
+    "Hotline cá nhân 0387654321 cần xóa",
+    "Hotline cá nhân [SDT_AN_DANH] cần xóa"
+  ],
+  [
+    "SĐT 0868123456 trong hồ sơ",
+    "SĐT [SDT_AN_DANH] trong hồ sơ"
+  ],
+  [
+    "Liên hệ 0789123456 để nhận bằng",
+    "Liên hệ [SDT_AN_DANH] để nhận bằng"
+  ],
+  [
+    "Số 0932 456 789 của lớp phó",
+    "Số [SDT_AN_DANH] của lớp phó"
+  ],
+  [
+    "Số 0977.123.456 cần gọi",
+    "Số [SDT_AN_DANH] cần gọi"
+  ],
+  [
+    "Số +84 987 654 321 khẩn cấp",
+    "Số [SDT_AN_DANH] khẩn cấp"
+  ],
+  [
+    "Số 84912345678 của cố vấn",
+    "Số [SDT_AN_DANH] của cố vấn"
+  ],
+  [
+    "SĐT 0345-678-901 của trợ giảng",
+    "SĐT [SDT_AN_DANH] của trợ giảng"
+  ],
+  [
+    "CCCD 079202012345 cần đối chiếu",
+    "CCCD [CCCD_AN_DANH] cần đối chiếu"
+  ],
+  [
+    "Căn cước 001202009876 của tân sinh viên",
+    "Căn cước [CCCD_AN_DANH] của tân sinh viên"
+  ],
+  [
+    "CMND 456789123 trong hồ sơ giấy",
+    "CMND [CMND_AN_DANH] trong hồ sơ giấy"
+  ],
+  [
+    "Số định danh 079202011111 đã cập nhật",
+    "Số định danh [CCCD_AN_DANH] đã cập nhật"
+  ],
+  [
+    "CCCD 052202022222 của nhân viên",
+    "CCCD [CCCD_AN_DANH] của nhân viên"
+  ],
+  [
+    "Gửi bảng điểm tới hoang.thi.mai@example.vn",
+    "Gửi bảng điểm tới [EMAIL_AN_DANH]"
+  ],
+  [
+    "Email phụ huynh: phuhuynh.2026@example.com",
+    "Email phụ huynh: [EMAIL_AN_DANH]"
+  ],
+  [
+    "Liên hệ qua a.b.c+lop@example.edu.vn",
+    "Liên hệ qua [EMAIL_AN_DANH]"
+  ],
+  [
+    "Thư tới NGUYEN.VAN.B@EXAMPLE.ORG",
+    "Thư tới [EMAIL_AN_DANH]"
+  ],
+  [
+    "Mail: sv.00123@hcmut.edu.vn",
+    "Mail: [EMAIL_AN_DANH]"
+  ],
+  [
+    "STK 9876543210123 của nhà trường",
+    "STK [STK_AN_DANH] của nhà trường"
+  ],
+  [
+    "Chuyển vào tài khoản 0011002233445566",
+    "Chuyển vào tài khoản [STK_AN_DANH]"
+  ],
+  [
+    "Tài khoản 1234 5678 9012 345 thu học phí",
+    "Tài khoản [STK_AN_DANH] thu học phí"
+  ],
+  [
+    "STK 0123-4567-8901-23 hoàn tiền",
+    "STK [STK_AN_DANH] hoàn tiền"
+  ],
+  [
+    "MST 0312345678-002 của chi nhánh",
+    "MST [MST_AN_DANH] của chi nhánh"
+  ],
+  [
+    "Mã số thuế 0109876543 của đối tác",
+    "Mã số thuế [MST_AN_DANH] của đối tác"
+  ],
+  [
+    "STK 5555666677778888 cần xác minh",
+    "STK [STK_AN_DANH] cần xác minh"
+  ],
+  [
+    "API key mới là sk-proj-abcdefghijklmnop123456",
+    "API key mới là [KEY_AN_DANH]"
+  ],
+  [
+    "Token: ghp_0123456789abcdefghijklmnopqrstuvwxyz",
+    "[MAT_KHAU_AN_DANH]"
+  ],
+  [
+    "Mật khẩu mới: DoiMatKhau#2026",
+    "[MAT_KHAU_AN_DANH]"
+  ],
+  [
+    "password là P@ss2026moi",
+    "[MAT_KHAU_AN_DANH]"
+  ],
+  [
+    "secret: topsecret2026",
+    "[MAT_KHAU_AN_DANH]"
+  ],
+  [
+    "Thầy Nguyễn Đức Anh dạy môn này",
+    "Thầy [TEN_AN_DANH] dạy môn này"
+  ],
+  [
+    "Cô giáo Lê Thị Hồng nhận lớp",
+    "Cô giáo [TEN_AN_DANH] nhận lớp"
+  ],
+  [
+    "Anh Trần Quốc Việt phụ trách",
+    "Anh [TEN_AN_DANH] phụ trách"
+  ],
+  [
+    "Chị Phạm Thu Hà gửi báo cáo",
+    "Chị [TEN_AN_DANH] gửi báo cáo"
+  ],
+  [
+    "Ông Đỗ Văn Nam ký duyệt",
+    "Ông [TEN_AN_DANH] ký duyệt"
+  ],
+  [
+    "Bà Ngô Thị Lan thanh toán",
+    "Bà [TEN_AN_DANH] thanh toán"
+  ],
+  [
+    "Học sinh Vũ Minh Đức nghỉ học",
+    "Học sinh [TEN_AN_DANH] nghỉ học"
+  ],
+  [
+    "Sinh viên Huỳnh Gia Bảo nộp bài",
+    "Sinh viên [TEN_AN_DANH] nộp bài"
+  ],
+  [
+    "Nhập điểm cho Nguyễn Thị Kim Ngân",
+    "Nhập điểm cho [TEN_AN_DANH]"
+  ],
+  [
+    "Hồ sơ của Trần Đức Thịnh",
+    "Hồ sơ của [TEN_AN_DANH]"
+  ],
+  [
+    "Báo cáo của Lê Hoàng Phúc",
+    "Báo cáo của [TEN_AN_DANH]"
+  ],
+  [
+    "Gửi thư cho Hoàng Thị Thu Hương",
+    "Gửi thư cho [TEN_AN_DANH]"
+  ],
+  [
+    "Danh sách có Đặng Minh Tuấn",
+    "Danh sách có [TEN_AN_DANH]"
+  ],
+  [
+    "Đối chiếu mã hồ sơ 00123 với danh mục",
+    "Đối chiếu mã hồ sơ 00123 với danh mục"
+  ],
+  [
+    "Tìm sinh viên MSSV 52400208",
+    "Tìm sinh viên MSSV 52400208"
+  ],
+  [
+    "Tìm sinh viên MSSV 524002081",
+    "Tìm sinh viên MSSV 524002081"
+  ],
+  [
+    "Tổng học phí lớp KTPM1 là 1.500.000 đồng",
+    "Tổng học phí lớp KTPM1 là 1.500.000 đồng"
+  ],
+  [
+    "Lọc các dòng có điểm từ 8.5 đến 10",
+    "Lọc các dòng có điểm từ 8.5 đến 10"
+  ],
+  [
+    "Thống kê năm 2026 theo từng khoa",
+    "Thống kê năm 2026 theo từng khoa"
+  ],
+  [
+    "Mã lớp CNTT-K66 và môn 505060",
+    "Mã lớp CNTT-K66 và môn 505060"
+  ],
+  [
+    "Cộng cột Số lượng cho 20000 dòng dữ liệu",
+    "Cộng cột Số lượng cho 20000 dòng dữ liệu"
+  ],
+  [
+    "Lấy 60 cột đầu tiên của bảng",
+    "Lấy 60 cột đầu tiên của bảng"
+  ],
+  [
+    "Số điện thoại nội bộ 1234 của văn phòng khoa",
+    "Số điện thoại nội bộ 1234 của văn phòng khoa"
+  ],
+  [
+    "Mã đơn hàng 20261030001 đã giao",
+    "Mã đơn hàng 20261030001 đã giao"
+  ],
+  [
+    "Tính tổng 123456789 đồng cho quỹ lớp",
+    "Tính tổng 123456789 đồng cho quỹ lớp"
+  ],
+  [
+    "Đối chiếu theo mã 0012345678901",
+    "Đối chiếu theo mã 0012345678901"
+  ],
+  [
+    "Họ tên sinh viên nào có điểm cao nhất lớp",
+    "Họ tên sinh viên nào có điểm cao nhất lớp"
+  ],
+  [
+    "Lọc cán sự, lớp trưởng và tổ trưởng",
+    "Lọc cán sự, lớp trưởng và tổ trưởng"
+  ],
+  [
+    "Tìm các dòng chứa từ khóa ngân hàng",
+    "Tìm các dòng chứa từ khóa ngân hàng"
+  ],
+  [
+    "Đổi mật khẩu ở đâu trong ứng dụng này",
+    "Đổi mật khẩu ở đâu trong ứng dụng này"
+  ],
+  [
+    "Cho tôi xem cột Email và cột Số điện thoại",
+    "Cho tôi xem cột Email và cột Số điện thoại"
+  ],
+  [
+    "Nhân viên Nguyễn phụ trách ca sáng",
+    "Nhân viên Nguyễn phụ trách ca sáng"
+  ],
+  [
+    "Tổng tiền đợt 1: 12.345.678 đồng",
+    "Tổng tiền đợt 1: 12.345.678 đồng"
+  ],
+  [
+    "Thành phố Hồ Chí Minh có 3 chi nhánh",
+    "Thành phố Hồ Chí Minh có 3 chi nhánh"
+  ],
+  [
+    "Đường Nguyễn Thị Minh Khai đang sửa chữa",
+    "Đường Nguyễn Thị Minh Khai đang sửa chữa"
+  ],
+  [
+    "Phố Trần Hưng Đạo đông xe buổi sáng",
+    "Phố Trần Hưng Đạo đông xe buổi sáng"
+  ],
+  [
+    "Mai làm gì hôm nay cũng được",
+    "Mai làm gì hôm nay cũng được"
+  ],
+  [
+    "Ngày mai làm gì cũng được",
+    "Ngày mai làm gì cũng được"
+  ],
+  [
+    "Tổng 250000000 đồng đã thu",
+    "Tổng 250000000 đồng đã thu"
+  ],
+  [
+    "Học phí 100000000 VNĐ đã nộp",
+    "Học phí 100000000 VNĐ đã nộp"
+  ],
+  [
+    "Ngân sách còn 999999999đ",
+    "Ngân sách còn 999999999đ"
+  ],
+  [
+    "Quỹ lớp còn 123456789 nghìn đồng",
+    "Quỹ lớp còn 123456789 nghìn đồng"
+  ],
+  [
+    "MSSV: 524002081 đã đăng ký môn",
+    "MSSV: 524002081 đã đăng ký môn"
+  ],
+  [
+    "Mã SV 524002081 thuộc lớp KTPM1",
+    "Mã SV 524002081 thuộc lớp KTPM1"
+  ],
+  [
+    "Mã sinh viên 524002081 cần cập nhật",
+    "Mã sinh viên 524002081 cần cập nhật"
+  ],
+  [
+    "Đối chiếu mã hồ sơ 0012345678901",
+    "Đối chiếu mã hồ sơ 0012345678901"
+  ],
+  [
+    "Tra mã đơn hàng 0012345678902",
+    "Tra mã đơn hàng 0012345678902"
+  ],
+  [
+    "Khoa Công Nghệ Thông Tin có 3 lớp",
+    "Khoa Công Nghệ Thông Tin có 3 lớp"
+  ],
+  [
+    "Trường Đại Học Bách Khoa tuyển sinh",
+    "Trường Đại Học Bách Khoa tuyển sinh"
+  ],
+  [
+    "Lê Văn",
+    "Lê Văn"
+  ],
+  [
+    "Đường Nguyễn Trãi đang mở rộng",
+    "Đường Nguyễn Trãi đang mở rộng"
+  ],
+  [
+    "Phố Lê Lợi cấm xe tải",
+    "Phố Lê Lợi cấm xe tải"
+  ],
+  [
+    "Quảng trường Nguyễn Huệ đông người",
+    "Quảng trường Nguyễn Huệ đông người"
+  ],
+  [
+    "Đường Trần Phú có ổ gà",
+    "Đường Trần Phú có ổ gà"
+  ],
+  [
+    "Phường Nguyễn Du tổ chức họp",
+    "Phường Nguyễn Du tổ chức họp"
+  ],
+  [
+    "Xã Lê Minh Xuân đã hoàn thành",
+    "Xã Lê Minh Xuân đã hoàn thành"
+  ],
+  [
+    "Xã Đinh Tiên Hoàng đạt chuẩn",
+    "Xã Đinh Tiên Hoàng đạt chuẩn"
+  ],
+  [
+    "Đường Hoàng Diệu sửa cống",
+    "Đường Hoàng Diệu sửa cống"
+  ],
+  [
+    "Phố Võ Thị Sáu đông khách",
+    "Phố Võ Thị Sáu đông khách"
+  ],
+  [
+    "Quận Ngô Quyền có 5 phường",
+    "Quận Ngô Quyền có 5 phường"
+  ],
+  [
+    "Trường Lê Quý Đôn tuyển sinh",
+    "Trường Lê Quý Đôn tuyển sinh"
+  ],
+  [
+    "Bệnh viện Nguyễn Tri Phương quá tải",
+    "Bệnh viện Nguyễn Tri Phương quá tải"
+  ],
+  [
+    "Công ty Trần Anh nhập hàng",
+    "Công ty Trần Anh nhập hàng"
+  ],
+  [
+    "Ngân hàng Phương Nam mở chi nhánh",
+    "Ngân hàng Phương Nam mở chi nhánh"
+  ],
+  [
+    "Trung tâm Hoàng Gia khai giảng",
+    "Trung tâm Hoàng Gia khai giảng"
+  ],
+  [
+    "Ủy ban Nguyễn Văn Cừ họp",
+    "Ủy ban Nguyễn Văn Cừ họp"
+  ],
+  [
+    "Môn Ngữ Văn có 120 tiết",
+    "Môn Ngữ Văn có 120 tiết"
+  ],
+  [
+    "Môn Lịch Sử thi tự luận",
+    "Môn Lịch Sử thi tự luận"
+  ],
+  [
+    "Môn Địa Lý cần atlas",
+    "Môn Địa Lý cần atlas"
+  ],
+  [
+    "Giáo dục công dân là môn bắt buộc",
+    "Giáo dục công dân là môn bắt buộc"
+  ],
+  [
+    "Nhập 50 kg lê về kho",
+    "Nhập 50 kg lê về kho"
+  ],
+  [
+    "Giá lê hôm nay 35.000 đồng",
+    "Giá lê hôm nay 35.000 đồng"
+  ],
+  [
+    "Bán 20 thùng táo",
+    "Bán 20 thùng táo"
+  ],
+  [
+    "Gạo ST25 bán chạy",
+    "Gạo ST25 bán chạy"
+  ],
+  [
+    "Cà phê Trung Nguyên xuất khẩu",
+    "Cà phê Trung Nguyên xuất khẩu"
+  ],
+  [
+    "Sữa Vinamilk tăng giá",
+    "Sữa Vinamilk tăng giá"
+  ],
+  [
+    "Vải thiều Bắc Giang được mùa",
+    "Vải thiều Bắc Giang được mùa"
+  ],
+  [
+    "Lọc lớp trưởng và tổ trưởng",
+    "Lọc lớp trưởng và tổ trưởng"
+  ],
+  [
+    "Cột Họ tên nằm thứ hai",
+    "Cột Họ tên nằm thứ hai"
+  ],
+  [
+    "Cột Ngày sinh cần định dạng",
+    "Cột Ngày sinh cần định dạng"
+  ],
+  [
+    "Cột Số điện thoại đang trống",
+    "Cột Số điện thoại đang trống"
+  ],
+  [
+    "Cột Email cần kiểm tra",
+    "Cột Email cần kiểm tra"
+  ],
+  [
+    "Tổng quỹ 125000000 đồng",
+    "Tổng quỹ 125000000 đồng"
+  ],
+  [
+    "Học phí mỗi bạn 12.345.678 đồng",
+    "Học phí mỗi bạn 12.345.678 đồng"
+  ],
+  [
+    "Lương tháng 25000000 đồng",
+    "Lương tháng 25000000 đồng"
+  ],
+  [
+    "MSSV 52400208 cần cập nhật",
+    "MSSV 52400208 cần cập nhật"
+  ],
+  [
+    "Mã sinh viên 524002081 đã nộp",
+    "Mã sinh viên 524002081 đã nộp"
+  ],
+  [
+    "Đối chiếu mã hồ sơ 0012345678901",
+    "Đối chiếu mã hồ sơ 0012345678901"
+  ],
+  [
+    "Mã đơn 20261102001 đã giao",
+    "Mã đơn 20261102001 đã giao"
+  ],
+  [
+    "Năm 2026 có 3 học kỳ",
+    "Năm 2026 có 3 học kỳ"
+  ],
+  [
+    "Điểm từ 8.5 đến 10",
+    "Điểm từ 8.5 đến 10"
+  ],
+  [
+    "Bảng có 20000 dòng",
+    "Bảng có 20000 dòng"
+  ],
+  [
+    "Xóa 60 cột trống",
+    "Xóa 60 cột trống"
+  ],
+  [
+    "Lọc 5 lớp có điểm cao",
+    "Lọc 5 lớp có điểm cao"
+  ],
+  [
+    "Tính trung bình cộng cột Điểm",
+    "Tính trung bình cộng cột Điểm"
+  ],
+  [
+    "Mai mở file giúp tôi",
+    "Mai mở file giúp tôi"
+  ],
+  [
+    "Đỗ xe ở bãi phía sau",
+    "Đỗ xe ở bãi phía sau"
+  ],
+  [
+    "Hà Nội hôm nay mưa",
+    "Hà Nội hôm nay mưa"
+  ],
+  [
+    "Lê giá sản phẩm lên 10%",
+    "Lê giá sản phẩm lên 10%"
+  ],
+  [
+    "Tạm dừng cập nhật",
+    "Tạm dừng cập nhật"
+  ]
+]

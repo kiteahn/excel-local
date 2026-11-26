@@ -3,9 +3,10 @@
 ## TÓM TẮT CHO CHỦ SẢN PHẨM
 - Lượt 2026-11-26: bộ Windows chạy **28/28 suite, 0 lỗi, 621,3 giây**; GUI và benchmark được bỏ qua theo phạm vi lượt chạy.
 - Python vẫn là bản chuẩn; crate Rust song song trong `rust-app/` có core domain, đọc/preflight CSV/XLSX và CLI `inspect`; launcher/hành vi Python chưa đổi.
-- Rust toolchain 1.100.0 cùng crates tối thiểu đã cài theo chấp thuận. `cargo test --offline`: 13 test đạt; `cargo check --offline`: đạt, không cảnh báo.
+- Rust toolchain 1.100.0 cùng crates tối thiểu đã cài theo chấp thuận. `cargo test --offline`: 15 test đạt; `cargo check --offline`: đạt, không cảnh báo.
 - Rust CLI đã đọc 9/9 workbook `examples/real_like/`, tự dò header banner và giữ mã text có số 0 đầu. Chưa có golden so sánh mọi cell Python ↔ Rust.
-- Port Rust CHƯA đạt parity: thiếu GUI, AI/PrivacyGuard/DPAPI, preview/token/execute, thao tác ghi, Excel bridge, xuất XLSX/CSV/PDF, batch, dashboard và launcher. Không dùng thay app Python.
+- PrivacyGuard Rust khớp chính xác 212/212 prompt synthetic Python; CHƯA nối vào AI vì provider chưa port.
+- Port Rust CHƯA đạt parity: thiếu GUI, AI providers/DPAPI, preview/token/execute, thao tác ghi, Excel bridge, xuất XLSX/CSV/PDF, batch, dashboard và launcher. Không dùng thay app Python.
 - Cổng parity giữ mọi thao tác/batch/GUI/dashboard/CLI token, AI local mặc định + cloud opt-in, PrivacyGuard, DPAPI, Excel COM và preservation.
 - CẦN XÁC NHẬN BẰNG MẮT: giao diện ở 100%/150% DPI và cloud preview; GUI test không nằm trong lượt 2026-11-26.
 - Test chậm nhất: `test_real_like_plans.py` — 53 ca, 345,3 giây; đạt.

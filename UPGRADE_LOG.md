@@ -487,3 +487,4 @@ Việc còn dở, nói thẳng:
 - Trong thử nghiệm đã bắt và sửa việc ô null bị stringify thành `"null"`, dò header bỏ qua banner, decode OOXML entities/surrogate pairs, preserve integer numeric lexical form, và CSV tolerant ở auto-header.
 - **CHƯA ĐẠT 1:1:** chưa có golden harness so toàn bộ snapshot với Python; chưa port UI, AI, PrivacyGuard/DPAPI, flow preview/approval-token/execute, thao tác kết quả, Excel COM, output/preservation, batch, dashboard/usage, launcher và nghiệm thu GUI/Excel. Không đổi ứng dụng mặc định; không push.
 - Bước kế: golden Python ↔ Rust cho snapshot/preflight; tiếp theo PrivacyGuard và preview/token với mutation test trước mọi tính năng ghi.
+- Lát bảo mật tiếp theo: Rust PrivacyGuard (che PII prompt/header, khôi phục alias, mask key và lỗi) được đối chiếu chính xác **212/212** ca prompt synthetic với Python. `cargo test` đạt 15/15. Chỉ thêm `regex`; chưa có provider hay gọi mạng. PrivacyGuard chưa nối AI vì provider Rust chưa được port.

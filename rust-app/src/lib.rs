@@ -13,3 +13,5 @@ pub mod xlsx;
 
 #[cfg(feature = "file-io")]
 pub mod inspect;
+
+pub mod privacy;

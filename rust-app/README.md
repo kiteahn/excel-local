@@ -21,7 +21,8 @@ and `--auto-heal`.
 ## Current scope
 
 The crate contains domain validation/normalization, verify reconciliation,
-CSV/XLSX reading and preflight, plus the read-only inspect CLI. UI, AI/providers,
-PrivacyGuard and DPAPI, preview/approval-token/execute, output writing, Excel
+CSV/XLSX reading and preflight, the read-only inspect CLI, and a Rust
+PrivacyGuard matched against the Python 212-case synthetic corpus. UI/AI
+providers, DPAPI, preview/approval-token/execute, output writing, Excel
 verification, batch, reports, and usage dashboard are not ported yet. Those
 gates and parity rules are tracked in `../cycles/CYCLE-11.md`.

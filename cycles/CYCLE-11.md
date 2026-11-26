@@ -62,7 +62,7 @@ Toolchain 1.100.0 và crates tối thiểu đã cài theo chấp thuận của c
 
 ### Tiến độ 2026-11-26
 
-- `cargo test --manifest-path rust-app/Cargo.toml --offline`: **13 test Rust đạt**.
+- `cargo test --manifest-path rust-app/Cargo.toml --offline`: **15 test Rust đạt**.
 - `cargo check --manifest-path rust-app/Cargo.toml --offline`: đạt, không cảnh báo.
 - Cargo từng check thành công đồ thị phụ thuộc thử nghiệm `--all-features`, nhưng
   phát hiện UI/AI/Windows API chưa có module dùng crate; các dependency chưa dùng
@@ -71,7 +71,7 @@ Toolchain 1.100.0 và crates tối thiểu đã cài theo chấp thuận của c
 - CLI đọc 9/9 workbook `examples/real_like/` thành công; header tự dò lần lượt
   3, 1, 1, 1, 3, 3, 3, 4, 3; giữ mã `NV0001` dạng text và số Excel dạng số.
 - Chưa có golden harness đối chiếu mọi giá trị với Python; chưa có GUI, AI,
-  PrivacyGuard/DPAPI, preview-token-execute, Excel bridge, output XLSX/CSV/PDF,
+  providers/DPAPI, preview-token-execute, Excel bridge, output XLSX/CSV/PDF,
   batch, dashboard/usage, đóng gói hay launcher Rust. Đây là blocker nghiệm thu,
   không được quảng bá bản Rust là parity hoặc dùng thay app Python.
 - Sai lệch vừa phát hiện/sửa trong Rust: null header thành chuỗi `"null"`, dò
@@ -82,8 +82,20 @@ Toolchain 1.100.0 và crates tối thiểu đã cài theo chấp thuận của c
 
 1. Xây golden harness Python ↔ Rust cho inspect/preflight/snapshot; bổ sung CSV
    banner, XLSX shared/inline string, số, boolean, công thức và format ngày/0 đầu.
-2. Port PrivacyGuard, schema/sanitize JSON, preview digest/token; mutation test
-   bảo đảm token sai, hết hạn hoặc snapshot đổi đều chặn trước mọi thao tác ghi.
+2. Port schema/sanitize JSON, preview digest/token; mutation test bảo đảm token
+   sai, hết hạn hoặc snapshot đổi đều chặn trước mọi thao tác ghi.
 3. Sau đó mới port thao tác thuần và template đầu ra; giữ bất biến không sửa nguồn.
 4. Port AI/providers/DPAPI và GUI/Excel bridge theo các cổng riêng; chỉ đổi
    launcher sau toàn bộ tiêu chí nghiệm thu ở đầu tài liệu đều đạt.
+
+### Bổ sung PrivacyGuard (2026-11-26)
+
+- Port prompt anonymization, bảo vệ ngữ cảnh tiền/MSSV/mã nghiệp vụ khỏi nhận
+  nhầm thành PII, phát hiện tên Việt có tiêu đề/tên đứng riêng, alias cột PII,
+  deanonymize plan, mask secret và sanitize lỗi.
+- Tạo fixture golden bằng implementation Python hiện tại: 212 prompt synthetic
+  (125 PII + 87 non-PII), so từng output chính xác; **212/212 khớp**. Helper
+  alias/secret có thêm kiểm tra riêng. Không có prompt/dữ liệu nào gửi qua mạng.
+- Crate `regex` được thêm vì cần regex Unicode tương đương; chưa thêm HTTP hay
+  gọi provider. PrivacyGuard chưa được nối vào bất kỳ đường gọi AI nào vì Rust
+  provider chưa được port.
