@@ -122,6 +122,103 @@ pub enum ValidatedPlan {
     Clarify(Plan),
 }
 
+/// Normalize an AI or heuristic proposal before validating it against the
+/// selected snapshots. This follows `ai_client.sanitize_plan` field rules.
+pub fn sanitize_plan(
+    mut plan: Plan,
+    source_columns: &[String],
+    reference_columns: &[String],
+) -> Plan {
+    if !matches!(
+        plan.action.as_str(),
+        "lookup" | "summary" | "clean" | "filter" | "verify" | "clarify"
+    ) {
+        plan.action = "clarify".to_owned();
+    }
+    if !plan.key.is_empty() && !source_columns.is_empty() {
+        plan.key =
+            fuzzy_match_column(&plan.key, source_columns).unwrap_or_else(|| plan.key.clone());
+    }
+    if plan.action == "summary" && !plan.value.is_empty() && !source_columns.is_empty() {
+        plan.value =
+            fuzzy_match_column(&plan.value, source_columns).unwrap_or_else(|| plan.value.clone());
+    }
+    if plan.action == "summary" && plan.agg != "avg" {
+        plan.agg = "sum".to_owned();
+    }
+    if !plan.ref_key.is_empty() && !reference_columns.is_empty() {
+        plan.ref_key = fuzzy_match_column(&plan.ref_key, reference_columns)
+            .unwrap_or_else(|| plan.ref_key.clone());
+    }
+    if !plan.ref_value.is_empty() && !reference_columns.is_empty() {
+        plan.ref_value = fuzzy_match_column(&plan.ref_value, reference_columns)
+            .unwrap_or_else(|| plan.ref_value.clone());
+    }
+    match plan.action.as_str() {
+        "filter" => {
+            let selected = if plan.selected_columns.is_empty() {
+                &plan.ref_key
+            } else {
+                &plan.selected_columns
+            };
+            let resolved = resolve_selected_columns(selected, source_columns, None);
+            if !resolved.is_empty() {
+                plan.selected_columns = resolved.join(", ");
+                plan.ref_key = plan.selected_columns.clone();
+            }
+        }
+        "verify" if !plan.selected_columns.is_empty() => {
+            let resolved = resolve_selected_columns(
+                &plan.selected_columns,
+                source_columns,
+                Some(reference_columns),
+            );
+            if !resolved.is_empty() {
+                plan.selected_columns = resolved.join(", ");
+            }
+        }
+        _ => {}
+    }
+    plan
+}
+
+fn resolve_selected_columns(
+    requested: &str,
+    source_columns: &[String],
+    reference_columns: Option<&[String]>,
+) -> Vec<String> {
+    let mut resolved = Vec::new();
+    for candidate in requested
+        .split([',', ';', '\n'])
+        .map(str::trim)
+        .filter(|candidate| !candidate.is_empty())
+    {
+        let source = if source_columns.is_empty() {
+            candidate.to_owned()
+        } else {
+            fuzzy_match_column(candidate, source_columns).unwrap_or_else(|| candidate.to_owned())
+        };
+        if !source_columns.contains(&source) {
+            continue;
+        }
+        let valid = match reference_columns {
+            Some(columns) => {
+                let reference = if columns.is_empty() {
+                    candidate.to_owned()
+                } else {
+                    fuzzy_match_column(candidate, columns).unwrap_or_else(|| candidate.to_owned())
+                };
+                columns.contains(&reference) && source == reference
+            }
+            None => true,
+        };
+        if valid && !resolved.contains(&source) {
+            resolved.push(source);
+        }
+    }
+    resolved
+}
+
 pub fn validate_plan(
     mut plan: Plan,
     source: &Snapshot,
@@ -1533,5 +1630,73 @@ mod tests {
             ..Plan::default()
         };
         assert!(validate_plan(invalid_agg, &source, None, false).is_err());
+    }
+
+    #[test]
+    fn sanitize_plan_matches_python_action_field_and_projection_rules() {
+        let source = vec!["Lớp".to_owned(), "Họ tên".to_owned(), "Học phí".to_owned()];
+        let reference = vec!["Mã SV".to_owned(), "Họ tên".to_owned()];
+
+        let unknown = sanitize_plan(
+            Plan {
+                action: "delete_everything".into(),
+                key: "X".into(),
+                ..Plan::default()
+            },
+            &source,
+            &[],
+        );
+        assert_eq!(unknown.action, "clarify");
+
+        let summary = sanitize_plan(
+            Plan {
+                action: "summary".into(),
+                key: "Lớp".into(),
+                value: "hoc phi".into(),
+                agg: "median".into(),
+                ..Plan::default()
+            },
+            &source,
+            &[],
+        );
+        assert_eq!(summary.value, "Học phí");
+        assert_eq!(summary.agg, "sum");
+
+        let lookup = sanitize_plan(
+            Plan {
+                action: "lookup".into(),
+                ref_key: "ma sv".into(),
+                ref_value: "ho ten".into(),
+                ..Plan::default()
+            },
+            &source,
+            &reference,
+        );
+        assert_eq!(lookup.ref_key, "Mã SV");
+        assert_eq!(lookup.ref_value, "Họ tên");
+
+        let filter = sanitize_plan(
+            Plan {
+                action: "filter".into(),
+                key: "Lớp".into(),
+                selected_columns: "ho ten; Lớp\nho ten".into(),
+                ..Plan::default()
+            },
+            &source,
+            &[],
+        );
+        assert_eq!(filter.selected_columns, "Họ tên, Lớp");
+        assert_eq!(filter.ref_key, "Họ tên, Lớp");
+
+        let verify = sanitize_plan(
+            Plan {
+                action: "verify".into(),
+                selected_columns: "ho ten, Lớp".into(),
+                ..Plan::default()
+            },
+            &source,
+            &reference,
+        );
+        assert_eq!(verify.selected_columns, "Họ tên");
     }
 }

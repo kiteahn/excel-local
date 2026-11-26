@@ -488,3 +488,4 @@ Việc còn dở, nói thẳng:
 - **CHƯA ĐẠT 1:1:** chưa có golden harness so toàn bộ snapshot với Python; chưa port UI, AI, PrivacyGuard/DPAPI, flow preview/approval-token/execute, thao tác kết quả, Excel COM, output/preservation, batch, dashboard/usage, launcher và nghiệm thu GUI/Excel. Không đổi ứng dụng mặc định; không push.
 - Bước kế: golden Python ↔ Rust cho snapshot/preflight; tiếp theo PrivacyGuard và preview/token với mutation test trước mọi tính năng ghi.
 - Lát bảo mật tiếp theo: Rust PrivacyGuard (che PII prompt/header, khôi phục alias, mask key và lỗi) được đối chiếu chính xác **212/212** ca prompt synthetic với Python. `cargo test` đạt 15/15. Chỉ thêm `regex`; chưa có provider hay gọi mạng. PrivacyGuard chưa nối AI vì provider Rust chưa được port.
+- Port `sanitize_plan` cho phép xử lý proposal có quy tắc action/fuzzy columns/agg/projection tương ứng Python; regression Rust đạt **16/16**. Chưa nối AI, preview/token hoặc hành vi ghi.

@@ -62,7 +62,7 @@ Toolchain 1.100.0 và crates tối thiểu đã cài theo chấp thuận của c
 
 ### Tiến độ 2026-11-26
 
-- `cargo test --manifest-path rust-app/Cargo.toml --offline`: **15 test Rust đạt**.
+- `cargo test --manifest-path rust-app/Cargo.toml --offline`: **16 test Rust đạt**.
 - `cargo check --manifest-path rust-app/Cargo.toml --offline`: đạt, không cảnh báo.
 - Cargo từng check thành công đồ thị phụ thuộc thử nghiệm `--all-features`, nhưng
   phát hiện UI/AI/Windows API chưa có module dùng crate; các dependency chưa dùng
@@ -99,3 +99,12 @@ Toolchain 1.100.0 và crates tối thiểu đã cài theo chấp thuận của c
 - Crate `regex` được thêm vì cần regex Unicode tương đương; chưa thêm HTTP hay
   gọi provider. PrivacyGuard chưa được nối vào bất kỳ đường gọi AI nào vì Rust
   provider chưa được port.
+
+### Chuẩn hóa proposal (2026-11-26)
+
+- Port `sanitize_plan`: action lạ chuyển thành `clarify`, fuzzy-match cột theo
+  snapshot, giới hạn `agg`, tách/lọc/dedupe danh sách cột filter và chỉ giữ cột
+  verify cùng tồn tại, cùng tên ở hai workbook.
+- Kiểm tra hồi quy 8 hành vi kế hoạch; `cargo test --offline` đạt **16/16**.
+- Chưa nối với provider và chưa triển khai preview/approval token; chưa có lệnh
+  ghi nào ở Rust nên bước này không thay đổi workbook.

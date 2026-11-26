@@ -20,7 +20,7 @@ and `--auto-heal`.
 
 ## Current scope
 
-The crate contains domain validation/normalization, verify reconciliation,
+The crate contains domain validation/normalization and proposal sanitization, verify reconciliation,
 CSV/XLSX reading and preflight, the read-only inspect CLI, and a Rust
 PrivacyGuard matched against the Python 212-case synthetic corpus. UI/AI
 providers, DPAPI, preview/approval-token/execute, output writing, Excel
