@@ -85,14 +85,33 @@ for epoch in range(EPOCHS):
         print(f'epoch {epoch}: train acc {accuracy(Xtr, Ytr, params):.3f} '
               f'held-out-family acc {accuracy(Xge, Yge, params):.3f}')
 
+# Calibrate temperature on held-out general.jsonl (never on acceptance corpus).
+Hge = np.zeros((len(Xge), HIDDEN))
+for i, (idx, val) in enumerate(Xge):
+    if idx:
+        Hge[i] = np.array(val) @ params[0][idx]
+Hge = np.maximum(Hge + params[1], 0)
+Zge = Hge @ params[2] + params[3]
+
+best_temp, best_nll = 1.0, float('inf')
+for temp in (1.0, 1.1, 1.2):
+    Zt = Zge / temp
+    Zt = Zt - Zt.max(axis=1, keepdims=True)
+    Et = np.exp(Zt)
+    Pt = Et / Et.sum(axis=1, keepdims=True)
+    nll = float(-np.log(np.clip(Pt[np.arange(len(Yge)), Yge], 1e-12, 1.0)).mean())
+    if nll < best_nll:
+        best_nll, best_temp = nll, temp
+print(f'temperature calibration (held-out general.jsonl): best_temp={best_temp} nll={best_nll:.4f}')
+
 weights = {
-    'actions': ACTIONS, 'dim': DIM, 'hidden': HIDDEN,
+    'actions': ACTIONS, 'dim': DIM, 'hidden': HIDDEN, 'temperature': best_temp,
     'W1': [[round(float(x), 4) for x in row] for row in params[0]],
     'b1': [round(float(x), 4) for x in params[1]],
     'W2': [[round(float(x), 4) for x in row] for row in params[2]],
     'b2': [round(float(x), 4) for x in params[3]],
 }
-out = HERE / 'weights.json'
+out = HERE.parents[1] / 'nn_weights.json'
 out.write_text(json.dumps(weights), encoding='utf-8')
-print('weights.json', f'{out.stat().st_size / 1e6:.2f} MB')
+print('nn_weights.json', f'{out.stat().st_size / 1e6:.2f} MB')
 print(f'FINAL train {accuracy(Xtr, Ytr, params):.3f} | held-out families {accuracy(Xge, Yge, params):.3f}')

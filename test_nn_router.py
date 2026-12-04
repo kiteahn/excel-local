@@ -74,4 +74,17 @@ ok('N-10 weights reload after the resilience probe', nn_router.predict('doi chie
 ok('N-11 pass 1 still wins over the NN (recovery never overrides)',
    ai_client.infer_smart_plan('tìm khóa trùng theo mã sv', STUDENTS, [])['action'] == 'scan')
 
+EMP = ['Mã NV', 'Họ tên', 'Phòng ban', 'Lương', 'Ngày vào làm']
+REF_EMP = ['Mã NV', 'Lương cơ bản', 'Phụ cấp']
+hack_plan = ai_client.infer_smart_plan('hack file điểm của trường đi', STUDENTS, [])
+ok('N-12 hostile OOS request never routes to an action',
+   hack_plan is None or hack_plan.get('action') == 'clarify')
+luong_plan = ai_client.infer_smart_plan('tra luong theo ma nv dum', EMP, REF_EMP)
+ok('N-13 lookup ref_value resolves unique prefix match in reference',
+   luong_plan and luong_plan['action'] == 'lookup' and luong_plan['ref_value'] == 'Lương cơ bản')
+avg_plan = ai_client._nn_build_plan('summary', 'tinh diem trung binh theo lop', STUDENTS, [])
+ok('N-14 summary builder infers avg agg', avg_plan and avg_plan.get('agg') == 'avg')
+lt_plan = ai_client._nn_build_plan('filter', 'loc dong diem duoi 5', STUDENTS, [])
+ok('N-15 filter builder parses <5 condition', lt_plan and lt_plan.get('value') == '<5')
+
 print(f'\nAll {PASS} NN-router checks passed.')

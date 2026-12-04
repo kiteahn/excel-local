@@ -40,7 +40,8 @@ def main():
     X = to_matrix([r['text'] for r in train])
     y = np.array([ACTIONS.index(r['action']) for r in train])
     clf = RandomForestClassifier(n_estimators=100, max_depth=None,
-                                 min_samples_leaf=1, n_jobs=2, random_state=42)
+                                 min_samples_leaf=1, max_features=0.05,
+                                 n_jobs=2, random_state=42)
     clf.fit(X, y)
     trees = []
     for est in clf.estimators_:
@@ -52,7 +53,7 @@ def main():
                       'v': [[float(x) for x in row] for row in t.value[:, 0, :]]})
     model = {'actions': [ACTIONS[int(c)] for c in clf.classes_],
              'dim': common.DIM, 'trees': trees,
-             'meta': {'model': 'RandomForest 100 trees, full depth, seed 42',
+             'meta': {'model': 'RandomForest 100 trees, full depth, max_features=0.05, seed 42',
                       'trained_on': 'qa/nn_router/train.jsonl',
                       'builder': 'qa/ml_lab/train_rf.py'}}
     out = ROOT / 'rf_model.json'

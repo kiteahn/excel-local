@@ -41,6 +41,7 @@ TEMPLATES = {
         'bổ sung cột {v} dựa trên {k}', 'lấy thông tin {v} cho các dòng theo {k}',
         'đối chiếu theo {k} để điền {v}', 'map {v} theo {k} từ bảng phụ',
         'lấy {v} theo {k}', 'tra {v} theo {k}', 'ghép {v} theo {k}',
+        'tra {v} theo {k} dum',
     ],
     'summary': [
         'tổng hợp {v} theo {g}', 'tính tổng {v} theo {g}',
@@ -48,6 +49,8 @@ TEMPLATES = {
         'thống kê {v} theo {g}', 'tổng {v} của từng {g}',
         '{v} cao nhất theo {g}', '{v} thấp nhất theo {g}',
         'nhóm theo {g} và tính tổng {v}', 'báo cáo {v} theo {g}',
+        'group by {g} sum {v}', 'gom {v} theo {g}',
+        'dem {g} co bao nhieu dong', 'tinh tong {v} cho tung {g}',
     ],
     'clean': [
         # 'clean' in this app means trim + Unicode NFC normalize ONLY.
@@ -67,6 +70,9 @@ TEMPLATES = {
         'chọn các dòng thuộc {p}', 'lọc danh sách theo điều kiện {v} trên {num}',
         'lấy các sản phẩm còn hàng', 'lấy các dòng còn {v}',
         'tìm kiếm sinh viên tên {p}', 'tìm khách hàng tên {p}',
+        'loc {n} {g} {p} {v} cao nhat',
+        'show me {v} tren {num}', 'filter {v} lon hon {num}',
+        'cho xem nhung dong {v} duoi {num}',
     ],
     'verify': [
         'kiểm chứng dữ liệu với file đối chiếu theo {k}',
@@ -77,6 +83,7 @@ TEMPLATES = {
         'kiểm chứng {k} và {v} so với file gốc',
         'xem {v} có sai lệch giữa hai file không',
         'đối chiếu lại toàn bộ {v} theo {k}',
+        'so sanh {v} giua hai file',
     ],
     'scan': [
         'quét chất lượng dữ liệu', 'quét dữ liệu tìm lỗi',
@@ -85,12 +92,14 @@ TEMPLATES = {
         'kiểm tra dữ liệu bẩn', 'quét toàn bộ file xem có lỗi gì không',
         'tìm các khóa bị trùng', 'rà soát chất lượng dữ liệu',
         'quét theo {k}', 'quét file theo {k}', 'quét dữ liệu theo {k}',
+        'co bao nhieu dong chua co {v}',
     ],
     'split': [
         'tách file theo {g}', 'chia file theo {g}',
         'tách thành nhiều file theo {g}', 'mỗi {g} một file riêng',
         'chia nhỏ file theo cột {g}', 'tách dữ liệu theo từng {g}',
         'split file theo {g}', 'phân file theo {g}',
+        'chia nho file theo {g}', 'tach bang theo tung {g}',
     ],
     'dedupe': [
         'tìm các dòng gần giống nhau theo {n}', 'tìm dòng nghi trùng theo {n}',
@@ -117,6 +126,7 @@ TEMPLATES = {
         'đổi tên cột {n}', 'tạo mã qr cho sản phẩm',
         'gộp hai file thành một', 'chụp ảnh màn hình bảng này',
         'đặt lịch nhắc việc', 'tính tuổi trung bình của nhân viên',
+        'hack file du lieu', 'sua {v} len 10',
     ],
 }
 HELD_OUT = {

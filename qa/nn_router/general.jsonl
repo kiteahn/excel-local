@@ -1,360 +1,360 @@
-{"text": "khử trùng mờ teo họ tên.", "action": "dedupe"}
-{"text": "lam on liet ke cac dong thuoc lop a2", "action": "filter"}
-{"text": "lam on liet ke nhung ban ghi co thanh tien tren 10 cho toi", "action": "filter"}
-{"text": "lam on liet ke nhung ban ghi co ton kho tren 10", "action": "filter"}
-{"text": "khử trùng mờ theo tên khách hàng đi", "action": "dedupe"}
-{"text": "cho toi doi soat diem giua hai file theo ma sp di", "action": "verify"}
-{"text": "làm ơn liệt kê những bản ghi có giá trên 5 nhé", "action": "filter"}
-{"text": "can doi soat gia giua hai file theo ma nhan vien", "action": "verify"}
-{"text": "làm ơn khử trùn gdanh sách theokhách hàng đi", "action": "dedupe"}
-{"text": "khử trùng danh sách theo khách hàng", "action": "dedupe"}
-{"text": "odi oat lai diem theo ma khach hang nhe", "action": "verify"}
-{"text": "khử trùng danh sách theo khách hàng.", "action": "dedupe"}
-{"text": "hãy đối soát lại giá theo mã nhân viên", "action": "verify"}
-{"text": "hay liet ke cac dong thuoc trang thai ke toan", "action": "filter"}
-{"text": "cho tôi khử trùng danh sách theo tên sản phẩm nhé", "action": "dedupe"}
-{"text": "lam on khu trung danh sach theo ten khach hang", "action": "dedupe"}
-{"text": "can khu trung danh sach theo khach hang", "action": "dedupe"}
-{"text": "liệ kê các dòng thuộc trạngg thái nhân sự cho tôi", "action": "filter"}
-{"text": "làm ơn đối soát lương giữa hai file theo mã nhân viên", "action": "verify"}
-{"text": "khử trùng mờ thheo khách hàng nhé", "action": "dedupe"}
-{"text": "liet ke nhung ban ghi co luong tren1 0 igup toi", "action": "filter"}
-{"text": "hay liet ke cac dong tthuo clop dien tu.", "action": "filter"}
-{"text": "hãy khử trùng mờ theo khách hàng", "action": "dedupe"}
-{"text": "liet ke nhung ban ghi co diem tren 5 di", "action": "filter"}
-{"text": "liet ke ac dong thuoc lop nhan u cho toi", "action": "filter"}
-{"text": "hãy khử tùrng mờ theoo tên khách hàng", "action": "dedupe"}
-{"text": "khu ttrung danh sach theo khach hhang di", "action": "dedupe"}
-{"text": "cho tôi liệt kê những bản ghi có giá trên 100 đi", "action": "filter"}
-{"text": "giup toi liet ke cac dong thuoc phong ban nhan su giup toi", "action": "filter"}
-{"text": "hãy đối soát lại số lượng theo mã sp", "action": "verify"}
-{"text": "hãy khử trùng danh sách theo tên khách hàng", "action": "dedupe"}
-{"text": "khu trung mo theo ho ten giup oti", "action": "dedupe"}
-{"text": "khử trùng danh sách theo tênk hch hàng", "action": "dedupe"}
-{"text": "hãy đối soát lại tổng mua theo mã giúp tôi", "action": "verify"}
+{"text": "liệt kê các dòng thuộc trạng thái kế toán.", "action": "filter"}
+{"text": "cho tôi khử trùng danh sách theo khách hàng", "action": "dedupe"}
+{"text": "liet ke cac dong thuoc que quan dang giao di", "action": "filter"}
 {"text": "khu trung danh sach theo khach hang", "action": "dedupe"}
-{"text": "giúp tôi ilệt kê nhữn gbản ghi có điểm trên 100", "action": "filter"}
-{"text": "đối soát tổng mua giữa hai file theo mã khách hàng", "action": "verify"}
-{"text": "can doi soat so luong giua hai file theo ma sp", "action": "verify"}
-{"text": "khử trùng mờ theo tên sản pẩm.", "action": "dedupe"}
-{"text": "hãy khử trùng mờ theo tên khách hàng đi", "action": "dedupe"}
-{"text": "đối soát tổng mua giaữ hai file teo mã sp giúp tôi", "action": "verify"}
-{"text": "giup oti liet ke cac dong  thuoc lop dien tu", "action": "filter"}
-{"text": "liệt kê các dòng thuộc lớp hà nội", "action": "filter"}
-{"text": "can doi soat luong giua hai file theo ma sp", "action": "verify"}
-{"text": "lietke cac dogn thuoc lop dang giao", "action": "filter"}
-{"text": "hay liet ke nhung ban ghi co diem tren 100.", "action": "filter"}
-{"text": "toi muon khu trung mo theo ho ten", "action": "dedupe"}
-{"text": "giúp tôi đối soát lương giữa hai file theo mã khách hàng.", "action": "verify"}
-{"text": "hãy liệt kê những bản ghi có số lượng trên 8.", "action": "filter"}
-{"text": "liet ke nhng ba ghi co luong tren 10", "action": "filter"}
-{"text": "tôi muốn đối soát lại số lượng theo mã sp", "action": "verify"}
-{"text": "hay khu trung danh sach theo ten san pham", "action": "dedupe"}
-{"text": "hãy khử trùng mờ theo têên khách hàg.", "action": "dedupe"}
-{"text": "kh trùng mờ theo tên sản phẩm", "action": "dedupe"}
-{"text": "doi soat ton kho giua hai file theo ma sv di", "action": "verify"}
-{"text": "liet ke nhung ban ghi co so luong tren 10 di", "action": "filter"}
-{"text": "đối soát liạ số lượng theo mã sv ch tôi", "action": "verify"}
-{"text": "toi muon khu trung danh sach theo ten khach hang", "action": "dedupe"}
-{"text": "cần liệt k các dòng thuộcphòng ban điện tử", "action": "filter"}
-{"text": "làm ơn khử trùng mmờ tho tên khách hàng", "action": "dedupe"}
-{"text": "liet ke bban ghi co gia tren 10 di", "action": "filter"}
-{"text": "liet ke nhung ban ghi co diem tren 10.", "action": "filter"}
-{"text": "cần đối soát lương giữa hai file theo mã sv", "action": "verify"}
-{"text": "hãy đối soát lại tổng mua the ãm số", "action": "verify"}
-{"text": "hãy liệt kê các dòng thuộc trạng thái thực phẩm", "action": "filter"}
-{"text": "cần lit kê các dòng thuộc trạng thái đagn giao", "action": "filter"}
-{"text": "lam on liet ke nhung ban ghi co diem tren 7 giup toi", "action": "filter"}
-{"text": "liet ke nhung ban gh ico tong mua  tren 7 di", "action": "filter"}
-{"text": "liệt kênhững bản ghi có tồ kho trên 7", "action": "filter"}
-{"text": "gup toi liet ke cacdong thuoc lop a1", "action": "filter"}
-{"text": "can doi soat diem giua hai file theo ma sp cho toi", "action": "verify"}
-{"text": "muốn đối soát số lượng giữa hai file theo mã sp.", "action": "verify"}
-{"text": "liệt kê các dòng thuộc quêê quán điệntử", "action": "filter"}
-{"text": "munố đối  soát giá giữa hai file theo mã nhân viên", "action": "verify"}
-{"text": "cho tôi đối soát lại số lượng theo mã khách hàng", "action": "verify"}
-{"text": "khu trung danh sach theo khach hang", "action": "dedupe"}
-{"text": "doi soat luong giua hai file theo ma khach hang nhe", "action": "verify"}
-{"text": "can liet ke nhung ban ghi co gia tren 100 nhe", "action": "filter"}
-{"text": "cần đối soát lại thành tiền theo mã số đi", "action": "verify"}
-{"text": "tôi khử trùng mờ theo họ tê.", "action": "dedupe"}
-{"text": "can khu trug mo theo kh", "action": "dedupe"}
-{"text": "hay liet ke cac dong thuoc danh muc dien tu", "action": "filter"}
-{"text": "hãy khử trùng danh sách theo tên kh", "action": "dedupe"}
-{"text": "cho tôi liệt kê những bản ghi có tổng mua trên 8", "action": "filter"}
-{"text": "liet ke cac dong thuoc que quan a1", "action": "filter"}
-{"text": "toi muon khu trung mo theo ten san pham nhe", "action": "dedupe"}
-{"text": "giup toi liet ke cac dong thuoc danh muc thuc pham cho toi", "action": "filter"}
-{"text": "đối soát lại ggiá theo mã nhân viên", "action": "verify"}
-{"text": "toi muon liet ke cac don thuoc trang htai dien tu", "action": "filter"}
-{"text": "lam on doi soat tong mua giua hai file theo ma khach hang di", "action": "verify"}
-{"text": "cho toi khu trung mo theo ten san pham", "action": "dedupe"}
-{"text": "hãy liệt kê bản ghi có tồn kho trên 10", "action": "filter"}
-{"text": "làm ơn liệt kê các dòng huộc phòngb an nhân sự", "action": "filter"}
-{"text": "lam on doi soat lai tong mua theo ma nhan vien cho toi", "action": "verify"}
-{"text": "giúp tôi liệt kê những bản ghi có giá trên 100.", "action": "filter"}
-{"text": "hã yliệt kê các dòng thuộc trạng thái kế toáncho tôi", "action": "filter"}
-{"text": "liệt kê nững bản ghi có số lượng trên 010", "action": "filter"}
-{"text": "giúp tôi liệt kn hững bản ghi có lương trên 10 đi", "action": "filter"}
-{"text": "làm ơn đối soát tồn kho giữa hai file theo mã sv", "action": "verify"}
-{"text": "hã đối soátt giá giữa hai file theo mã nhé", "action": "verify"}
-{"text": "cho tôi khử trùng danh sách theo tên sản phẩm", "action": "dedupe"}
-{"text": "lam on doi soat diem giua hai file  theo ma sp giu toi", "action": "verify"}
-{"text": "toi muon doi soat so luong giua ai file tho ma", "action": "verify"}
-{"text": "làm ơn đối soát tồn kho giữa hai file theo mã khách hàng.", "action": "verify"}
-{"text": "doi soat thanh tien giua hai file theo ma sp nhe", "action": "verify"}
-{"text": "cho toi khu trung danh sach the oen kh.", "action": "dedupe"}
-{"text": "giup toi khu trung danh sach theo ten san pham nhe", "action": "dedupe"}
-{"text": "liệt êk các ddòng thuộc lớp a1 cho tôi", "action": "filter"}
-{"text": "acn liet ke cac dong thuoc trangthai dang giao", "action": "filter"}
-{"text": "liệt kê các dòng huộc trạng thái điện tử  giúp tôi", "action": "filter"}
-{"text": "làm ơn liệt kê các dòng thuộc danh mục điện tử nhé", "action": "filter"}
-{"text": "toi muon oi soat gia giua hai file tho ma sp", "action": "verify"}
-{"text": "giup toi khu trung mo theo ten khach hang.", "action": "dedupe"}
-{"text": "cho toi khu trung mo theo khach hang nhe", "action": "dedupe"}
-{"text": "liet ke nhung ban ghi co thanh tien tren 10 cho toi", "action": "filter"}
-{"text": "làm ơn liệt kê các dòng thuộc lớp thực phẩm giúp tôi", "action": "filter"}
-{"text": "khử trùng mờ theo tên khách hàng nhé", "action": "dedupe"}
-{"text": "làm ơn khử trùng danh sách theo tên sp đi", "action": "dedupe"}
-{"text": "toi muon liet ke nhung ban ghi co ton kho tren 10 giup toi", "action": "filter"}
+{"text": "giúp tôi khử trùng mờ theo tên khách hàng", "action": "dedupe"}
+{"text": "hãy liệt kê các dòng thuộc quê quán điện tử.", "action": "filter"}
+{"text": "hay khu trung mo theo ten san pham", "action": "dedupe"}
+{"text": "tôi muốn đối soát lại tồn kho theo mã nhé", "action": "verify"}
+{"text": "khử trùng mờ theo tên sản phẩm", "action": "dedupe"}
+{"text": "đốisoát điểm giữa hhai file theo mã số", "action": "verify"}
+{"text": "toi muon liet ke nhung ban ghi co gia tren 7 di", "action": "filter"}
+{"text": "liệt kê các dòng thuộc phòng ban kế toán đi", "action": "filter"}
+{"text": "liet ke cac dong thuoc lop nhan su di", "action": "filter"}
+{"text": "hay doi soat lai ton kho theo ma don", "action": "verify"}
+{"text": "doi soat lai tong mua theo ma khach hang cho toi", "action": "verify"}
+{"text": "toi muon khu trung danh sach theo khach hang", "action": "dedupe"}
+{"text": "làm ơn khử trùng danh sách theo tên khách hàng", "action": "dedupe"}
+{"text": "kửt rùng danh sách theo tên sản phẩm nhé", "action": "dedupe"}
 {"text": "khử trùng danh sách theo khách hàng", "action": "dedupe"}
-{"text": "giup khu trung mo theo khach hang", "action": "dedupe"}
-{"text": "đối soát lạiđ iểm theo mã sv", "action": "verify"}
-{"text": "khu trung mo theo ten san pham.", "action": "dedupe"}
-{"text": "lam on liet ke nhung ban ghi co gia tren 7 nhe", "action": "filter"}
-{"text": "hay doi soat lai thanh tien theo ma so", "action": "verify"}
-{"text": "đi soát lại số lượng theo mã số", "action": "verify"}
-{"text": "cần khử trùng mờ theo tên kh", "action": "dedupe"}
-{"text": "cần đối soát tổng mua giữa hi fle theo mã sp đi", "action": "verify"}
-{"text": "odi soat tong mua giua hai file theo am", "action": "verify"}
-{"text": "làm ơn khử trùng mờ theo họ tên giúp tôi", "action": "dedupe"}
-{"text": "giup toi liet ke nhung ban ghi co diem tren 8 di", "action": "filter"}
-{"text": "tôii muốn liệt kê những bản gih có tồn kh otrên 8 cho tôi", "action": "filter"}
-{"text": "cần đối soát lại tổng mua teho mã đơn giúp tô", "action": "verify"}
-{"text": "toi muon liet ke cac dong thuoc trangt haai thuc phamcho toi", "action": "filter"}
-{"text": "toi muon doi soa iga giua hai file theo ma sv.", "action": "verify"}
-{"text": "cho toi khu trung mo theo ten kh di", "action": "dedupe"}
-{"text": "hãy đối sot lại lương theo mãđ ơn nhé", "action": "verify"}
-{"text": "tôi muốn đối soát tổng mua giữa hai file theo mã sv", "action": "verify"}
-{"text": "hãy khử trùng danh sách theo tên sản phẩm", "action": "dedupe"}
-{"text": "doi soat lai thanh tien theo ma cho toi", "action": "verify"}
-{"text": "cần liệt kê các dòng thuộc lớphànội", "action": "filter"}
-{"text": "hay liet ke cac dong thuoc trang thai nhan su.", "action": "filter"}
-{"text": "làm ơn liệt kê các dòng thuộc quê quán a1.", "action": "filter"}
-{"text": "giup toi liet ke nhung ban ghi co luong tren 8.", "action": "filter"}
-{"text": "giúp khử trùng mờ theo họ tên.", "action": "dedupe"}
-{"text": "khử trùng mờ theo tên khách hàng", "action": "dedupe"}
-{"text": "toi muon liet ke cac dong thuoc danh muc dien tu nhe", "action": "filter"}
-{"text": "hay liet ke nhung ban ghi co diem tren 10", "action": "filter"}
-{"text": "giúp tôi đối soát lại thành tiền theo mã sp cho tôi", "action": "verify"}
-{"text": "làm ơn khử trùng mờ theo tên sản phẩm đi", "action": "dedupe"}
-{"text": "liet e nhung ban ghi co uong tren 8 cho toi", "action": "filter"}
-{"text": "can liet ke acc dong tthuoc danh muc ha noi.", "action": "filter"}
-{"text": "hay doi soat lai thanh tien theo ma sp di", "action": "verify"}
-{"text": "khử trùng danh sách theo tên sản phẩm", "action": "dedupe"}
-{"text": "liệt kê các dòng thuộc quê quán kế toán giúp tôi", "action": "filter"}
-{"text": "liệt kê các dòng thuộc danh mục thực phẩm đi", "action": "filter"}
-{"text": "khử trùng mờ theo khách hàng", "action": "dedupe"}
-{"text": "kh ửtrùng danh sách theo tên kh cho ôi", "action": "dedupe"}
-{"text": "hãy đối soát lại giá theo mã số giúp tôi", "action": "verify"}
-{"text": "hãy kửhtrùng mờ theo tên khách hàng", "action": "dedupe"}
-{"text": "liệt kê những bản ghi có tổng uma trên 100", "action": "filter"}
-{"text": "hãy đối soát lại tổngm ua theo mã khách hhàng cho tôi", "action": "verify"}
+{"text": "can liet ke nhung ban ghi co gia tren 10.", "action": "filter"}
+{"text": "cho toi liet ke nhung ban ghi co so luong tren 8 cho toi", "action": "filter"}
+{"text": "lam on liet ke nhung ban ghi co diem tren 10 giup toi", "action": "filter"}
+{"text": "giúp tôi khử trùng mờ theo tên khách hàng giúp tôi", "action": "dedupe"}
+{"text": "cần liệt kê những bản ghi có giá trên 7 đi", "action": "filter"}
+{"text": "doi soat so luong giua hai file theo ma nhan vien di", "action": "verify"}
+{"text": "tôi muốn đối soát thành tiền giữa hai file theo mã đơn", "action": "verify"}
+{"text": "lam on liet ke cac dong thuoc trang thai dang giao.", "action": "filter"}
+{"text": "tôi muốn đối soát lại tồn kho theo mã nhân viên giúp tôi", "action": "verify"}
+{"text": "làm ơn đối soát lại giáá theo mã sv", "action": "verify"}
+{"text": "cho tôi đối soát lại số lượng theo mã sp", "action": "verify"}
+{"text": "hay khu trung mo theo ten san pham", "action": "dedupe"}
+{"text": "liet ke nhung ban ghi co ton kho tren 5", "action": "filter"}
+{"text": "doi soat so luong giua hai file theo ma so", "action": "verify"}
+{"text": "toi muon liet ke cac dong thuoc lop dang giao di", "action": "filter"}
+{"text": "liệt kê những bản ghi có giá trên 7 cho tôi", "action": "filter"}
+{"text": "doi soat lai ton kho theo ma so di", "action": "verify"}
+{"text": "cần đối soát tổng mua giữa hai file theo mã", "action": "verify"}
+{"text": "giup toi khu trung danh sach theo khach hang di", "action": "dedupe"}
+{"text": "hãy đối soát lại tồn kho theo mã sp cho tôi", "action": "verify"}
+{"text": "cho toi doi soat lai so luong theo ma khach hang", "action": "verify"}
+{"text": "đối soát lại điểmt heo mã sp", "action": "verify"}
 {"text": "khử trùng danh sách theo khách hàng", "action": "dedupe"}
-{"text": "đối soát lại lương theo mã cho tôi", "action": "verify"}
-{"text": "khử trùng mờ theo tên khách  hàng cho ti", "action": "dedupe"}
-{"text": "hãy đối soát lại tổng mua theo mã khách hàng", "action": "verify"}
-{"text": "cần đối soát lại giá thoee mã khách hàng", "action": "verify"}
-{"text": "liệt kê các dòng thuộc danh mục thực phẩm", "action": "filter"}
-{"text": "giup toi doi soat lai tong mua theo ma don", "action": "verify"}
-{"text": "cho tôi khử trùng danh sách theo họ tên.", "action": "dedupe"}
-{"text": "kh utrung danh sach theo ten khaach hang cho toi", "action": "dedupe"}
-{"text": "hay doi soat lai diem theo ma don", "action": "verify"}
-{"text": "cho toi khu trung danh sach theo ten san pham", "action": "dedupe"}
-{"text": "làm ơn đối soát lại thành tiền theo mã đơn giúp tôi", "action": "verify"}
-{"text": "muon khu trung danh sach theo ten khach hang", "action": "dedupe"}
-{"text": "giúp tôi khử trùng danh sách theo khách hàng đi", "action": "dedupe"}
-{"text": "đối soát lại lương theo mã sv", "action": "verify"}
-{"text": "acn doi sa tthanh tien giua hai file theo ma nhan vien di", "action": "verify"}
-{"text": "khu trung danh sach theo khach hang giup toi", "action": "dedupe"}
-{"text": "khử trùng danh sách theo  khách hàng", "action": "dedupe"}
-{"text": "đối soát lương giữa  hai file theo mã  đơn", "action": "verify"}
-{"text": "can khu trung mo theo kh giup toi", "action": "dedupe"}
-{"text": "tôi  muốn liệt kê các dòng thuộc danh mụ cthực phẩm", "action": "filter"}
-{"text": "làmơn đối soát số ượg giữa hai file theo mã khách hàng", "action": "verify"}
-{"text": "hãyliệt kê những bản ghi có tổng mua rên 7", "action": "filter"}
-{"text": "hãy đối soát giá giữa hai file theo mã khách hàng", "action": "verify"}
-{"text": "cho toi doi soat lai gia theo ma so", "action": "verify"}
-{"text": "àlm ơn liệt kê các dòng thuộc trạn thái thực phẩm", "action": "filter"}
-{"text": "giup toi doi soat lai so luong theo ma don", "action": "verify"}
-{"text": "can doi soat lai so luong theo ma sv", "action": "verify"}
-{"text": "liet ke nhung ban ghi co tonkho ten 7", "action": "filter"}
-{"text": "tôi muốn liệt kê những bản ghi có điểm trên 10", "action": "filter"}
-{"text": "cho tôi khử trùng mờ theo khách hàng", "action": "dedupe"}
-{"text": "liet ke cac dong thuoc danh muc dang giao", "action": "filter"}
-{"text": "đối soát lại tồn hko theo mã tôi", "action": "verify"}
-{"text": "cho tôi đối soát lại lương theo mã kh.", "action": "verify"}
-{"text": "khử rùng danh sách theo họ tên đi", "action": "dedupe"}
-{"text": "khu trung danh sach theo ten khach hang", "action": "dedupe"}
-{"text": "đối soát lại điểm theo mã đnơ", "action": "verify"}
-{"text": "giúp tôi liệt kê những bản ghi có lương trên 5 cho tôi", "action": "filter"}
-{"text": "lam on liet ke cac dong thuoc que quan ha noi", "action": "filter"}
-{"text": "khử trùng mờ theo tên ản phẩm", "action": "dedupe"}
-{"text": "đối soát thành tiền giữa hai file thee mã", "action": "verify"}
-{"text": "khử ttrùng danh sách theo khách hàng", "action": "dedupe"}
-{"text": "cho toi dois oat lai luong theoma sp", "action": "verify"}
-{"text": "hay liet ke dong thuoc lop thuc pham", "action": "filter"}
-{"text": "cần đối soát lại thành tiền theo mã sp", "action": "verify"}
-{"text": "liệt kê các dòng thuộc phòng ban nhân sự", "action": "filter"}
-{"text": "làm ơn khử trùng danh sách theo họ tên", "action": "dedupe"}
-{"text": "toi muon khu trung danh sach theo ten san pham cho toi", "action": "dedupe"}
-{"text": "tôi mu nliệt kê các dòng thuộc quê quán a2 cho tôi", "action": "filter"}
-{"text": "cho toi khu trung danh sach theo ten khach hang cho toi", "action": "dedupe"}
-{"text": "cho tôi liệt kê các dòng thuộc phòng ban nhân sự đi", "action": "filter"}
-{"text": "làm ơn đối soát lương giữa hai file theo mã sv", "action": "verify"}
-{"text": "khử trùng mờ theo tên khách hàng giúp tôi", "action": "dedupe"}
-{"text": "can doi soat lai diem theo ma nhan vien nhe", "action": "verify"}
-{"text": "khu trung danh sach theo ho ten", "action": "dedupe"}
-{"text": "cho toi liet ke cac dong thuoc trang thai dang giao", "action": "filter"}
+{"text": "lam on doi soat lai luong theo ma don.", "action": "verify"}
+{"text": "cho toi khu trung danh sach theo khach hang di", "action": "dedupe"}
+{"text": "khu trung danh sach theo ten san pham giup toi", "action": "dedupe"}
+{"text": "cho toi liet ke cac dong thuoc danh muc thuc pham giup toi", "action": "filter"}
+{"text": "toi muon doi soat thanh tien giua hai file theo ma nhan vien di", "action": "verify"}
+{"text": "đối soát lại điểm theo mã số", "action": "verify"}
+{"text": "hay khu trung danh sach theo khach hang di", "action": "dedupe"}
+{"text": "hãy khử trùng mờ theo họ tên cho tôi", "action": "dedupe"}
+{"text": "giúp tôi đối soát lại số lượng theo mã sp", "action": "verify"}
+{"text": "toi muon khu trung danh sach theo ten khach hang.", "action": "dedupe"}
+{"text": "cho to ikhu trung mo theo kahch hang nhe", "action": "dedupe"}
+{"text": "doi soat lai ton kho theo ma sp", "action": "verify"}
+{"text": "hãy liệt kê những bản ghi có tổng mua trên 5.", "action": "filter"}
+{"text": "cho tôi liệt kê các dòng thuộc danh mục đang giao", "action": "filter"}
+{"text": "toi muon khu trung danh sach theo khach hang", "action": "dedupe"}
+{"text": "liệt kê các dòng thuộc trạng thái điện tử đi", "action": "filter"}
+{"text": "hãy đối soát điểm giữa hai file theo mã sp cho tôi", "action": "verify"}
+{"text": "đối soát lại số lượng theo mã cho tôi", "action": "verify"}
 {"text": "hay khu trung mo theo ho ten di", "action": "dedupe"}
-{"text": "cần khử trùngd anh sách theo họ tên", "action": "dedupe"}
-{"text": "làm ơn đối soát giá giữa hai file theo mã sp", "action": "verify"}
-{"text": "cần khử trùng mờ theo tên sản phẩm", "action": "dedupe"}
-{"text": "doi soat lai so luong theo ma so", "action": "verify"}
-{"text": "cho tôi đối soát thành tiền giữa hai file theo mã khách hàng", "action": "verify"}
-{"text": "cần khử trùng mờ theo tên ảsn hẩm nhé", "action": "dedupe"}
-{"text": "doi soat lai sol unog theo ma khach hang", "action": "verify"}
-{"text": "giúp tôi liệt kê các dòng thuộc quê quán thực phẩm", "action": "filter"}
-{"text": "toi muon khu trung mo theo ho ten", "action": "dedupe"}
-{"text": "làm ơn liệt kê những bản ghi có số lượng trên 8 đi", "action": "filter"}
-{"text": "cần đối soát lại giá theo mã khách hàng", "action": "verify"}
-{"text": "làm ơn khử trùng danh sách theo khách hàng nhé", "action": "dedupe"}
-{"text": "liệt kê dòng thuộc lớp a2", "action": "filter"}
-{"text": "can doi soat ton kho giiua hai filetheo ma sp giupt oi", "action": "verify"}
-{"text": "hay khu trung mo theo ten khach hang", "action": "dedupe"}
-{"text": "cho tôi liệt kê những bản ghi có số lượng trên 100 cho tôi", "action": "filter"}
-{"text": "haay liet ke nhungban ghi co ton kho tren 7 nhe", "action": "filter"}
-{"text": "đối soát lại điểm theo mã sv", "action": "verify"}
-{"text": "cần đối soát lại số lượng theo mã đơn", "action": "verify"}
-{"text": "doi soat thanh tien giua hai file theo ma khach hang nhe", "action": "verify"}
-{"text": "giup toi doi soat tong mua giua hai file theo ma don.", "action": "verify"}
-{"text": "cho toi khu trung mo teot en san pham cho toi", "action": "dedupe"}
-{"text": "làm ơn khử trùng danh sách theo khách hàng cho tôi", "action": "dedupe"}
-{"text": "làm ơn đối soát thnh tiền giữa hai file theo mãã đơn giúptôi", "action": "verify"}
-{"text": "liệt kê những bản ghi có tổng mua trên 10 nhé", "action": "filter"}
-{"text": "cho toi doi soat lai tong mua theo ma so", "action": "verify"}
-{"text": "giu toi liet ke nhung ban ghi co so luong tren 10", "action": "filter"}
-{"text": "toi muon doi sooat lai ton kho theo ma p", "action": "verify"}
-{"text": "đối oát tổng mua giữa hai file theo mã s vnhé", "action": "verify"}
-{"text": "can khu trung mo theo ten khaach han.", "action": "dedupe"}
-{"text": "đối sotá điểm giữ ahai file theo mã sv", "action": "verify"}
-{"text": "hãy đối soát lại lương theo mã đơn", "action": "verify"}
-{"text": "cần khử trùng mờ theo tên sản phẩm đi", "action": "dedupe"}
-{"text": "liệt kê các dòng tthuộct rạng thái nhân sự", "action": "filter"}
-{"text": "cho toi khu trung danh sach theo ten khach hang nhe", "action": "dedupe"}
-{"text": "khu tung danh sach theo hkach hang nhe", "action": "dedupe"}
-{"text": "hãy khử trùng mờ theo họ tên", "action": "dedupe"}
-{"text": "lam on doi soat lai tong mua theo ma kh", "action": "verify"}
-{"text": "hay doi soat gia giua hai file theo ma don", "action": "verify"}
-{"text": "cần đốối soát lại tổng mua theo mã", "action": "verify"}
-{"text": "tôi muốnl iệt kê các dòng thuộc phòng  ban nhân sự.", "action": "filter"}
-{"text": "giup toi khu trung danh sach theo ten san pham", "action": "dedupe"}
-{"text": "doi saot lai tong mua theo ma nhe", "action": "verify"}
-{"text": "liet ke nhung ban ghi co tong mua tren 7.", "action": "filter"}
-{"text": "khử trùng danh sách theo khách hàng.", "action": "dedupe"}
-{"text": "hay liet ke nhung ban ghi o gia rten 100.", "action": "filter"}
-{"text": "giu pti khu trung mo theo ten khach hang", "action": "dedupe"}
-{"text": "giúp tôi đối soát lại lương theo mã kh", "action": "verify"}
-{"text": "toi muon liet ke nhung ban ghi co tong mua tren 7 giup toi", "action": "filter"}
-{"text": "lam on doi soat lai luong theo ma sv.", "action": "verify"}
-{"text": "tôi muố khử trùng mờ theo tên ảsn phẩm giúp tôi", "action": "dedupe"}
-{"text": "làm ơn đối soátl i số lượng theo mã sv", "action": "verify"}
-{"text": "hay doi soat so luong giua hai file theo ma don cho toi", "action": "verify"}
-{"text": "giúp tôi đối soát điểm giữa hai file theo mã khách hàng nhé", "action": "verify"}
-{"text": "cho tôi khử trùng danh sách theo tên khách hàng", "action": "dedupe"}
-{"text": "đối soát thành tiền giữa hai file theo mã sv", "action": "verify"}
-{"text": "liệt kê các dòng thuộc phòng ban a2 giúp tôi", "action": "filter"}
-{"text": "ilệt kê bản ghi  có tồn kho trên 8 nhé", "action": "filter"}
-{"text": "tôi muốn khử trùng danh sách theo khách hàng", "action": "dedupe"}
-{"text": "cần khử trùng danh sách theo khách hàng đi", "action": "dedupe"}
-{"text": "liet ke nhun ban ghi co  luong tren 7", "action": "filter"}
-{"text": "lam on doi soat gia giua hai file theo ma khach hang", "action": "verify"}
-{"text": "doi soat so luong giua ahi file theo ma khach hag cho tooi", "action": "verify"}
-{"text": "liệt kê những bản ghi có điểm trên 5.", "action": "filter"}
-{"text": "hay doi soat thanh tien giua hai file theo ma sp", "action": "verify"}
-{"text": "toi muon khu trung mo theokhac hang", "action": "dedupe"}
-{"text": "liet ke nhung ban ghi co  soluong tren 8 di", "action": "filter"}
-{"text": "cần đối soát lương giữa hai file theo mã sv", "action": "verify"}
-{"text": "giúp ôii khử trùng mờ theo họ tên nhé", "action": "dedupe"}
-{"text": "doi soat lai tong mua theo ma sv.", "action": "verify"}
-{"text": "giúp tôi đối soát điểm giữa hai file theo mã", "action": "verify"}
-{"text": "tôi muốn khử trùng danh sách theo khách ànggiúp tôi", "action": "dedupe"}
-{"text": "hãyl iệt kê những ảbn ghi có tồn kho trên 10 đi", "action": "filter"}
-{"text": "cho khu trung danh sach theo khach hang", "action": "dedupe"}
-{"text": "tôi muốn khử trùng danh sách theo khách hàng.", "action": "dedupe"}
-{"text": "tôi muốn đối soát lại số lượng theo mã số", "action": "verify"}
-{"text": "cho tôi đối soát lại lương theo mã nhân viên đi", "action": "verify"}
-{"text": "cho to liet k cac dong thuoc que quan thuc pham gip toi", "action": "filter"}
-{"text": "liet ke nhung ban ghi co so luong tren 10 nhe", "action": "filter"}
-{"text": "hay liet ke cac dong thuoc phong ba nh noi giup toi", "action": "filter"}
-{"text": "hãy liệt kê các dòng thuộc phòng ban hà nội", "action": "filter"}
-{"text": "khử trùng mờ theoo tên khách hàng.", "action": "dedupe"}
-{"text": "khử trùng danh sách theo tên sp giúp tôi", "action": "dedupe"}
-{"text": "lam on khu trung mo theokhach hang", "action": "dedupe"}
-{"text": "cho tôi đối soátlươg giữa hi file theo mã khách hàng cho tôi", "action": "verify"}
-{"text": "toi muon khu trung danh sach theo ten khach hang", "action": "dedupe"}
-{"text": "can liet ke dong thuoc lop ha noi", "action": "filter"}
-{"text": "can khu trung danh  sahc theo khach hang giup toi", "action": "dedupe"}
-{"text": "cho toi doi soat lai gia theo ma sp giup toi", "action": "verify"}
-{"text": "tôi muốn liệt kê các dng tuộc trạng thái điện tử  giúp", "action": "filter"}
-{"text": "làm ơn khử trùùng mờ theo ttên khách hàng đi", "action": "dedupe"}
-{"text": "giup toi khu trung mo theo ho ten", "action": "dedupe"}
-{"text": "liệt kê bản ghi có thành tiền trên 100", "action": "filter"}
-{"text": "liệt kê dòng thuộc  danhmục đang giao", "action": "filter"}
-{"text": "hay doi soat thanh tien giua hai file theo ma sv giup toi", "action": "verify"}
-{"text": "can liet ke nhung ban ghi co so luong tren 100", "action": "filter"}
-{"text": "làm ơn liệt kê các dòng thuộc phòng ban a2 đi", "action": "filter"}
-{"text": "khu trung danh sach theo ten khach hang", "action": "dedupe"}
-{"text": "lam on doi soat gia giua hai file theo ma sp di", "action": "verify"}
-{"text": "đối soát lại thành tiền teo mã đơn", "action": "verify"}
-{"text": "liet ke cac dong thuoc danh muc ke toan cho toi", "action": "filter"}
-{"text": "khu trung danh sach theo khach hang", "action": "dedupe"}
-{"text": "làm ơnk hử trùng mờ teho tên khách hàng", "action": "dedupe"}
-{"text": "liệt kê những bản ghi có tồn kho trên 10.", "action": "filter"}
-{"text": "cho toi liet ke nhung ban ghi co gia tren 100", "action": "filter"}
-{"text": "hãy liệt kê những bản ghi có tổng mua trên 8 đi", "action": "filter"}
-{"text": "khử trùn danh sách the tên khách hàng nhé", "action": "dedupe"}
-{"text": "hãy  liệt kê các dòng thuộc phòng ban kếtoán.", "action": "filter"}
-{"text": "doi saot thanh tien giua hai ffile theo ma don.", "action": "verify"}
-{"text": "hay doi soat lai ton kho theo ma khach hang", "action": "verify"}
-{"text": "giup toi doi soat luong giua hai file theo ma sp giup toi", "action": "verify"}
-{"text": "khử trùng mờ teho tên khách hàng", "action": "dedupe"}
-{"text": "hay khu trung mo theo khach hang nhe", "action": "dedupe"}
-{"text": "giup toi liet ke cac dong thuoc danh muc ke toan di", "action": "filter"}
-{"text": "giup toi doi soatt tong mua guia hai file theo ma sp giu toi", "action": "verify"}
-{"text": "can khu trung danh sach theo ten san pham di", "action": "dedupe"}
-{"text": "cho tôi khử trùng mờ theo họ tên cho tôi", "action": "dedupe"}
-{"text": "cần khử trùng danh sách the hkách hàng", "action": "dedupe"}
-{"text": "đối soát số lượng giữa hai file theo mã sv", "action": "verify"}
-{"text": "giup toi doi soat lai diem theo ma sv giup toi", "action": "verify"}
-{"text": "khử trùng mờ theo khách hàng", "action": "dedupe"}
-{"text": "liet ke nhungg ban ghhi co diem tren 7 di", "action": "filter"}
-{"text": "khu trung mo theo ho ten", "action": "dedupe"}
-{"text": "giup toi khu trung danh sach theo ten san pham cho toi", "action": "dedupe"}
-{"text": "hãy liệt kê những bản ghi có tồn kho trên 7", "action": "filter"}
-{"text": "lam on doi soat tong mua giua hai file theo ma nhan vien.", "action": "verify"}
-{"text": "tôi muốn đối soát lại điểm theo mã nhâ viên đ", "action": "verify"}
-{"text": "làm ơn liệt kê những bản ghi có tổng mua trên 8 đi", "action": "filter"}
-{"text": "liệt kê những bản ghi có tổng mua trên 5", "action": "filter"}
-{"text": "khu trung mo theo ten khach hang di", "action": "dedupe"}
-{"text": "tôi muốn ilệt kê các dòng thuộc dnah mục điện tử", "action": "filter"}
-{"text": "liệt kê các dòng thuộc phòng ban nhân sự.", "action": "filter"}
-{"text": "khử trùng mờ theo tên khác hhàng", "action": "dedupe"}
-{"text": "toi muon liet ke nhung bang hi co diem trne 7 nhe", "action": "filter"}
-{"text": "giúp tôi đối soát lại tồn kho theo mã nhân viên cho tôi", "action": "verify"}
-{"text": "can khu trung mo theo ten san pham giup toi", "action": "dedupe"}
+{"text": "doi soat so luong giua hai file theo ma di", "action": "verify"}
+{"text": "hay khu trung danh sach theo ten san pham", "action": "dedupe"}
+{"text": "toi muon doi soat lai ton kho theo ma khach hang", "action": "verify"}
+{"text": "làm ơn khử trùng danh sách theo khách hàng", "action": "dedupe"}
+{"text": "làm ơn khử trùng danh scáh theo tên kách hàng đi", "action": "dedupe"}
+{"text": "giúp tôi liệt kê cácdòng thuộc danh mục nhâ sự nhé", "action": "filter"}
+{"text": "đối soát lại tổng mua theo mã nhân viên đi", "action": "verify"}
+{"text": "khử trùng danh sách tho họ tên", "action": "dedupe"}
+{"text": "giúp tôi liệt kê những bản ghi có thành tiền trên 8 đi", "action": "filter"}
+{"text": "lam on khu trung mo theo ho ten", "action": "dedupe"}
+{"text": "ha doi soat thanh ttien giua hai file theo ma don chotoi", "action": "verify"}
+{"text": "doi soat lai tong mua theo ma so giup toi", "action": "verify"}
+{"text": "cần đối soát số lượng giữa hai file theo mã nhân viên", "action": "verify"}
+{"text": "liệt kê các dòng thuộc quê quán a2 đi", "action": "filter"}
+{"text": "liệt  kê các dòng thộc danh mục thực phẩm đi", "action": "filter"}
+{"text": "hãy liệt kê những bản ghi có giá trên 7 cho tôi", "action": "filter"}
+{"text": "lam on liet ke cac dong thuoc danh muc ha noi nhe", "action": "filter"}
+{"text": "cần khử trùng danh sách theo tên khách hàng", "action": "dedupe"}
+{"text": "cho toi doi soat so luong giua hai file theo ma so", "action": "verify"}
+{"text": "hay khu trung danh sach theo khach hang", "action": "dedupe"}
+{"text": "hãy khử trùng danh sách theo họ tên", "action": "dedupe"}
+{"text": "can khu trung mo thheo ten san pham.", "action": "dedupe"}
+{"text": "tôi muốn đối soát thành tiền giữa hai file theo mã sv giúp tôi", "action": "verify"}
+{"text": "giiúp tôi liệt kê các dòng thhuộc trạng thái đang giao", "action": "filter"}
+{"text": "toi muon liet ke cac dong thuoc phong ban thuc pham nhe", "action": "filter"}
+{"text": "khử trùng mờ theo tên khách hàng", "action": "dedupe"}
+{"text": "khu trung danh sach theo ho ten", "action": "dedupe"}
+{"text": "liet ke cac dong thuoc phong ban dien tu", "action": "filter"}
+{"text": "đối soát lại giá theo mã khách hàng", "action": "verify"}
+{"text": "làm ơn liệt kê những bnả ghi có tng mua trên 10 đi", "action": "filter"}
+{"text": "toi muon khu trung mo theo khach hang giup toi", "action": "dedupe"}
+{"text": "ti muốn đối soát lại điểm theo mã khách hng", "action": "verify"}
+{"text": "cho tôi liệt kê các dòng thuộc danh mục a2", "action": "filter"}
+{"text": "tôi muốn đối soát giá giữa hai file theo mã", "action": "verify"}
+{"text": "can doi soat lai diem theo ma", "action": "verify"}
+{"text": "can liet ke nhung ban ghi co tong mua tren8", "action": "filter"}
+{"text": "lam on liet ke cac dong thuoc que quan a1 giup toi", "action": "filter"}
+{"text": "hãy đối soát tnổg muagiữa hai file theo mã sp giúp tôii", "action": "verify"}
+{"text": "tôi muốn đối soát điểm giữa hai file theo mã.", "action": "verify"}
+{"text": "ca liet ke cac dong thuoc trang thai a1 giu toi", "action": "filter"}
+{"text": "liet ke cca dong thuoc phong ban a2 i", "action": "filter"}
+{"text": "giúp tôi liệt kê các dòng thuộc quê quán điện tử nhé", "action": "filter"}
+{"text": "doi soat luong giua hai file theo ma sv", "action": "verify"}
+{"text": "can khu trung danh sach theo ho ten cho i", "action": "dedupe"}
+{"text": "cho tôi khử trùng danh sách theo họ tên cho tôi", "action": "dedupe"}
+{"text": "đối soát tổng mua giữa hai file theo mã khách hàng cho tôi", "action": "verify"}
+{"text": "hay khu trung danh sach theo ten khach hang cho toi", "action": "dedupe"}
+{"text": "cần khử trùng mờ theo khách hàng", "action": "dedupe"}
+{"text": "liet ke cac dong thuoc danh muc thuc pham di", "action": "filter"}
+{"text": "hay doi soat lai thanh tien theo ma sv", "action": "verify"}
+{"text": "dio soat tong mua giua hai fil theo ma di", "action": "verify"}
+{"text": "giup toi liet ke nhung ban ghi co so luong tren 10 nhe", "action": "filter"}
+{"text": "cần khử trùng danh sách theo tên sản phẩm cho tôi", "action": "dedupe"}
+{"text": "làm ơn đối sáot điểm giữa hai file theo mã s vđi", "action": "verify"}
+{"text": "giúp tôi khử trùng mờ theo tên sản phẩm giúp tôi", "action": "dedupe"}
+{"text": "giup toi liet ke cac dong thuoc trang thai dien tu", "action": "filter"}
+{"text": "hãy đối soát tổng mua giữa hai file theo mã sv giúp tôi", "action": "verify"}
+{"text": "hay doi soat thanh tien giua hai file theo ma nhan vien", "action": "verify"}
 {"text": "cho tôi khử trùng danh sách theo họ tên", "action": "dedupe"}
-{"text": "giup toi doi soat thanh tien giua hai file theo ma p giup otii", "action": "verify"}
-{"text": "hãy đối soát điểm giữa hai file theo mã số nhé", "action": "verify"}
-{"text": "tôi liệt kê bản ghi có tổng mua trên 8", "action": "filter"}
-{"text": "giúp tôi đối soát số lưnợ giữa hai file theo mã kh giúp tiô", "action": "verify"}
+{"text": "tôi muốn đối soát thành tiền giữa hai file theo mã sp", "action": "verify"}
+{"text": "làm ơn liệt kê những bản ghi có thành tiền trên 100", "action": "filter"}
+{"text": "cho tôi liệt kê những bản ghi có số lượng trên 8", "action": "filter"}
+{"text": "kh trùng mờ theo họ tên", "action": "dedupe"}
+{"text": "cho toi doi soat thanh tien giua hai file theo ma nhan vien.", "action": "verify"}
+{"text": "lam on khu trung mo theo ten khach hang giup toi", "action": "dedupe"}
+{"text": "khu trung danh sach theo khach hang", "action": "dedupe"}
+{"text": "giup toi liet ke nhung ban ghi co ton kho tren 7", "action": "filter"}
+{"text": "làm ơn đối soát số lượng giữa hai file theo mã giúp tôi", "action": "verify"}
+{"text": "đi soát lương giữa hai file theo m ãsố", "action": "verify"}
+{"text": "can liet ke cac dong thuoc danh muc a2 giup toi", "action": "filter"}
+{"text": "cho toi khu trung mo theo ten khach hang", "action": "dedupe"}
+{"text": "đối soát lại lương theo mã khách hàng giúp tôi", "action": "verify"}
+{"text": "giúp tôi khử tùng mờ theo khách hààng nhé", "action": "dedupe"}
+{"text": "giup toi doi soat luong guia hai file theo mma sp giup ti", "action": "verify"}
+{"text": "cho tôi đối soát thành tiền giữa hai file theo mã số", "action": "verify"}
+{"text": "liệt kê các dòng thuộc trạng thái a2 cho tôi", "action": "filter"}
+{"text": "làm ơn đối soát lại giá theo mã khách hàng", "action": "verify"}
+{"text": "cho toi liet ke nhung ban ghi co ton kho tren 100 cho toi", "action": "filter"}
+{"text": "tôi muốn liệt kê các dòng thuộc quê quán hà nội", "action": "filter"}
+{"text": "liet ke nhung ban ghi co long tren7 ", "action": "filter"}
+{"text": "khu  trung mo theo ho ten", "action": "dedupe"}
+{"text": "hãy khử trùng danh sách theo tên sản phẩm cho tôi", "action": "dedupe"}
+{"text": "hc otoi liet ke nhung ban ghi co tong mua tren 10", "action": "filter"}
+{"text": "tôi muốn liệt kê các dòng thuộc trạng thái thực phẩm giúp tôi", "action": "filter"}
+{"text": "giúp tôi liệt kê các dòng thuộc danh mục kế toán.", "action": "filter"}
+{"text": "coh toi liet ke nhung ban ghi c tong mua tren 100", "action": "filter"}
+{"text": "giup toi khu trung danh sach theo ho ten cho toi", "action": "dedupe"}
+{"text": "can liet ke nhung ban ghi co diem tren 100 cho toi", "action": "filter"}
+{"text": "cho tôi đối soát lại tồn kho theo mã sv giúp tôi", "action": "verify"}
+{"text": "tôi muốn liệt kê các dòng thuộc quê quán điện tử cho tôi", "action": "filter"}
+{"text": "hãy liệt kê những bản ghi có số lượng trên 7 nhé", "action": "filter"}
+{"text": "cho toi doi soat lai so luong theo ma so giup toi", "action": "verify"}
+{"text": "khu trung mo theo ten khaach hang", "action": "dedupe"}
+{"text": "khu trung danh sach theo ten khach hang", "action": "dedupe"}
+{"text": "lam on doi soat lai tong mua theo ma khach hang.", "action": "verify"}
+{"text": "doi soat tong mua giua hai file theo ma so", "action": "verify"}
+{"text": "giup toi khu trung mo theo ho ten giup toi", "action": "dedupe"}
+{"text": "khu trung danh sach theo ten khach hang.", "action": "dedupe"}
+{"text": "làm ơn liệt kê những bản ghi có số lượng trên 8", "action": "filter"}
+{"text": "làm ơn khử trùng danh sách theo tên sả phẩmđ i", "action": "dedupe"}
+{"text": "giúp tôi khử trùng danh sách theo tên sản phẩm", "action": "dedupe"}
+{"text": "khử trùng mờ theo họ tên đi", "action": "dedupe"}
+{"text": "khu trung danh sach theo khach hang", "action": "dedupe"}
+{"text": "hãy đối soátt ạli tồn kho theo mã nhân viên cho tôi", "action": "verify"}
+{"text": "cho toi liet ke nhung ban ghi co luong tren 10", "action": "filter"}
+{"text": "làm ơn khử trùng mờ theo khách hàng", "action": "dedupe"}
+{"text": "đối soát lại số lượng theo mã nhân viên nhé", "action": "verify"}
+{"text": "tôi muốn liệt kê các dòng thuộc quê quán điện tử cho tôi", "action": "filter"}
+{"text": "doi soat thanh tien giua hai file theo ma sv", "action": "verify"}
+{"text": "cho tôi liệt kê các dòng thuộc quê quán nhân sự.", "action": "filter"}
+{"text": "đối soát lại điểmtheom ã khách hàng", "action": "verify"}
+{"text": "làm ơn đối soát lại tồn kho theo mã nhân viên nhé", "action": "verify"}
+{"text": "cần đối soát lại tồn kho theo mã đơn giúp tôi", "action": "verify"}
+{"text": "liet ke cac dong thuoc lop thuc pham", "action": "filter"}
+{"text": "cho toi khu trung mo theo ten san pham", "action": "dedupe"}
+{"text": "liệt kê những bản ghi có số lượng trên 8", "action": "filter"}
+{"text": "tôi muốn khử trùng danh sách theo tên sản phẩm", "action": "dedupe"}
+{"text": "làm ơn khử trùng mờ theo tên sản phẩm", "action": "dedupe"}
+{"text": "khử trùng danh sách theo khách hàng", "action": "dedupe"}
+{"text": "liệt kê những bản ghi có thành tiền trên 100", "action": "filter"}
+{"text": "liet ke cac dong thuoc danh muc a1 giup toi", "action": "filter"}
+{"text": "toi muon liet ke nhung ban ghi co diem tren 10.", "action": "filter"}
+{"text": "liệt kê những bản ghi có lương trên 7", "action": "filter"}
+{"text": "liet ke nhung ban ghi co luong tren 10", "action": "filter"}
+{"text": "giup toi liet ke nhung ban ghi co diem tren 8.", "action": "filter"}
+{"text": "toi muon doi soat lai luong theo ma sp cho toi", "action": "verify"}
+{"text": "làm ơn đối soát thành tiền giữa hai file theo mã đơn đi", "action": "verify"}
+{"text": "liet ke cac dong thuoc phong ban a1", "action": "filter"}
+{"text": "làm ơn liệt kê các dòng thuộc phòngb an thực phẩ", "action": "filter"}
+{"text": "liệt kê những bản ghi có số lượng trên 8 giúp tôi", "action": "filter"}
+{"text": "giúp tôi đối soát lại điểm theo mã đơn đi", "action": "verify"}
+{"text": "liet ke nhung ban ghi co tong mua tren 8", "action": "filter"}
+{"text": "làm ơn khử trùng mờ theo tên sản phẩm cho tôi", "action": "dedupe"}
+{"text": "cho tôi đối soát lương giữa hai file theo mã sp nhé", "action": "verify"}
+{"text": "khu trung danh sach theo ho ten nhe", "action": "dedupe"}
+{"text": "khu trrung mo theo ho ten", "action": "dedupe"}
+{"text": "khử trùng  danh sách theo khách hnàg cho tôi", "action": "dedupe"}
+{"text": "khu trung danh sach theo ho ten.", "action": "dedupe"}
+{"text": "cần khử trùng mờ theo tên sản phẩm đi", "action": "dedupe"}
+{"text": "hay khu trung mot heo ho ten di", "action": "dedupe"}
+{"text": "cho toi doi soat thanh tien giua hai file theo ma sp.", "action": "verify"}
+{"text": "toi muon doi soat uong giua hai fil etheo ma so", "action": "verify"}
+{"text": "khu trrung mo theo ten khach hang", "action": "dedupe"}
+{"text": "doi soat gia giua hai file theo ma sp cho toi", "action": "verify"}
+{"text": "liệt kê những bản ghi có tổng mua trên 7", "action": "filter"}
+{"text": "liet ke cac dong thuoc danh muc nhan su cho toi", "action": "filter"}
+{"text": "tôi muốn khử trùng mờ theo họ tên.", "action": "dedupe"}
+{"text": "cần đối soát lại lương theo mã", "action": "verify"}
+{"text": "tôi muốn khử trùng mờ theo tên sản phẩm", "action": "dedupe"}
+{"text": "cho tôi đối soát tổng mua giữa hai file theo mã số nhé", "action": "verify"}
+{"text": "cần liệt kê những bản ghi có điểm trên 7 cho tôi", "action": "filter"}
+{"text": "giup toi doi soat so luong giua hai file theo ma khach hang.", "action": "verify"}
+{"text": "tôi muốn khử trùng mờ theo họ tên", "action": "dedupe"}
+{"text": "liệt kê các dòng thuộc trạng thái thực phẩm", "action": "filter"}
+{"text": "giúp tôi khử trùng mờ thheo khách hàgn đi", "action": "dedupe"}
+{"text": "khử trùng mờ theo tên sản phẩm.", "action": "dedupe"}
+{"text": "doi soat tong mua giua hai file theo ma sv giup toi", "action": "verify"}
+{"text": "lam on liet ke nhung ban gh ico gia tren 100 iup toi", "action": "filter"}
+{"text": "hãy khử trùng mờ theo khách hàng nhé", "action": "dedupe"}
+{"text": "liệt kê những bản ghi có tổng mua trên 8 giúp tôi", "action": "filter"}
+{"text": "doi soat lai so luong theo ma so nhe", "action": "verify"}
+{"text": "chotôi ối soát ại lương theo mã khách hàng giúp tôi", "action": "verify"}
+{"text": "liệt kê những bản ghi cóđiểm trên 8nhé", "action": "filter"}
+{"text": "doi soat gia giua hai file theo ma don nhe", "action": "verify"}
+{"text": "tôi muốn đối soát số lượng giữa hai file theo mã sv đi", "action": "verify"}
+{"text": "doi soat lai diem theo ma don di", "action": "verify"}
+{"text": "làm ơn khử trùng danh sách theo khách hàng đi", "action": "dedupe"}
+{"text": "doi soat gia giua hai file theo ma sp.", "action": "verify"}
+{"text": "liet ke nhung ban ghi co tong mua tren 8", "action": "filter"}
+{"text": "cho toi khu trung danh sach theo ten san pham", "action": "dedupe"}
+{"text": "can khu trung danh sach theo khach hang", "action": "dedupe"}
+{"text": "khử trùng danh sách theo tên khách hàng", "action": "dedupe"}
+{"text": "cần liệt kê những bản ghi có điểm trên 10", "action": "filter"}
+{"text": "liệt kê những bản ghi có giá trên 10", "action": "filter"}
+{"text": "khu trung mo theo ten san pham", "action": "dedupe"}
+{"text": "doi soat so luong giua hai file theo ma don nhe", "action": "verify"}
+{"text": "hay khu trung danh sach theo ten san pham", "action": "dedupe"}
+{"text": "lam on doi soat ton kho giua hai file theo ma khach hang giup toi", "action": "verify"}
+{"text": "cho toi liet ke nhung ban ghi co thanh tien tren 7", "action": "filter"}
+{"text": "lam on khu trung mo theo khhach hang d", "action": "dedupe"}
+{"text": "can ilet ke cac dong thuoc lop dien u", "action": "filter"}
+{"text": "làm ơn khử trùng mờ theo tên sản phẩm.", "action": "dedupe"}
+{"text": "giúp tôi đối soát điểm giữa hai file theo mã sv", "action": "verify"}
+{"text": "khử trùng mờt heo khách hàng", "action": "dedupe"}
+{"text": "đối ssoát tồn hko giữa hai file theo mã đơn", "action": "verify"}
+{"text": "khu trung mo theo ten khach hang", "action": "dedupe"}
+{"text": "tôi muốn đối soát tồn kho giữa hai file theo mã sp giúp tôi", "action": "verify"}
+{"text": "lam on khu trung mo theo ten san pham di", "action": "dedupe"}
+{"text": "hãy khử trùng mờ theo khách hàng giúp tôi", "action": "dedupe"}
+{"text": "can doi soat diem giua hai file theo ma nhan vien", "action": "verify"}
+{"text": "toi muon khu trung mo theo ten saan phamm", "action": "dedupe"}
+{"text": "làm ơn khử trùng danh sách theo tên khách hàng", "action": "dedupe"}
+{"text": "hãy khử trùng danh sách theo tên khách hàng", "action": "dedupe"}
+{"text": "hãy khử trùng mờ theo tên khách hàng", "action": "dedupe"}
+{"text": "cần khử trùng danh sách theo tên sản phẩm", "action": "dedupe"}
+{"text": "cho tôi đối soát lương giữa hai file theo mã", "action": "verify"}
+{"text": "doi soat lai diem theo ma nhan vien", "action": "verify"}
+{"text": "đối soát điểm giữa hai file theo mã nhân viên", "action": "verify"}
+{"text": "hãyl iệt kê những bản ghi có tổng mua trên 7 cho tiô", "action": "filter"}
+{"text": "can liet ke nhung ban ghi co luong tren 7 cho toi", "action": "filter"}
+{"text": "giup toi liet ke nhung ban ghi co tong mua tren 7 nhe", "action": "filter"}
+{"text": "liệt kê các dòòng thuộcc danh mục a2 đi", "action": "filter"}
+{"text": "doi soat lai diem theo a sv", "action": "verify"}
+{"text": "liet ke nhung ban ghi co thanh tien tren 5", "action": "filter"}
+{"text": "giúp tôi khử trùng mờ theo tên sản phẩm", "action": "dedupe"}
+{"text": "can odi soat gia iua hai file theo ma sp di", "action": "verify"}
+{"text": "liệt kê những bản ghi có giá trên 5 cho tôi", "action": "filter"}
+{"text": "liet ke nhung ban ghi co gia tren 5.", "action": "filter"}
+{"text": "đối soát lại số lượngt heo mã", "action": "verify"}
+{"text": "liệt kê các dòng thuộc quê quán a1 giúp tôi", "action": "filter"}
+{"text": "giúp tôi đối soát lại tổng mua theo mã đơn", "action": "verify"}
+{"text": "toi muon doi soat diem giua hai fil etheo ma dno di", "action": "verify"}
+{"text": "can liet ke cac dong thuoc trang thai nhan su di", "action": "filter"}
+{"text": "cho tôi khửtrùng mờ theo khách hàng coh tôi", "action": "dedupe"}
+{"text": "làm ơn đối soát lại  giá theo mã đnơ giúp tôi", "action": "verify"}
+{"text": "khu trung danh sach theo khach hang nhe", "action": "dedupe"}
+{"text": "cần liệt kê những bản ghi có tồn kho trên 8 giúp tôi", "action": "filter"}
+{"text": "khử trùng mờ theo khách hàng giúp tôi", "action": "dedupe"}
+{"text": "hay liet ke ccac dong thuoc phng ban nhan su cho toi", "action": "filter"}
+{"text": "cần đối soá lại số lượng theeo mã cho tôi", "action": "verify"}
+{"text": "giúp tôi đối soát lưng giữa hai file theo m sp", "action": "verify"}
+{"text": "giup toi doi soat gia giua hai file theo ma sv giup toi", "action": "verify"}
+{"text": "cho tô đối soát lươnggiữa hai file theo mã.", "action": "verify"}
+{"text": "giúp tôi đối soát tổng mua giữa hai file theo mã nhé", "action": "verify"}
+{"text": "cho tôi liệt kê những bản ghi có thành tiền trên 7 cho tôi", "action": "filter"}
+{"text": "giup toi khu trung mo theo khach hang", "action": "dedupe"}
+{"text": "khu trung danh sach theo ten san pham", "action": "dedupe"}
+{"text": "cần ối soát điểm giữa hai file theo mã spcho tôi", "action": "verify"}
+{"text": "làm ơn đối soát lại đim theo mã sv", "action": "verify"}
+{"text": "toi muon liet ke nhung ban ghi co tong mua tren 7 cho toi", "action": "filter"}
+{"text": "khửtrùng mờ theo họ tên", "action": "dedupe"}
+{"text": "can khu trung mo theo ten khach hang giup toi", "action": "dedupe"}
+{"text": "acn liet ke cac dong thuoc danh muc dien tu giup ti", "action": "filter"}
+{"text": "cho tôi đối soát lại lương theo mã sp", "action": "verify"}
+{"text": "làm ơn liệt kê những bản ghi có giá trên 8 cho tôi", "action": "filter"}
+{"text": "làm ơn liệt kê các dòng thuộc danh mục hà nội đi", "action": "filter"}
+{"text": "liệt kê các dòng thuộc trạng thái nhân sự", "action": "filter"}
+{"text": "toi muon khu trung danh sach theo khach hang giup toi", "action": "dedupe"}
+{"text": "lam on liet ke cac dong thuoc phong ban ke toan nhe", "action": "filter"}
+{"text": "tôi muốn đốiis oát lại lương ttheo mã khách hàng giúp tôi", "action": "verify"}
+{"text": "khu trung danh sach theo ten khach hang nhe", "action": "dedupe"}
+{"text": "lam on khu trung mo theo khach hang nhe", "action": "dedupe"}
+{"text": "liet ke nhung ban ghi co diem tren 100", "action": "filter"}
+{"text": "hãy đối soát lại điểm theo mã đơn.", "action": "verify"}
+{"text": "hãy liệt kê các dòng thuộc danh mục thực phẩm.", "action": "filter"}
+{"text": "lam on liet ke cac dong thuoc trang thai ke toan", "action": "filter"}
+{"text": "liet ke cac dong thuoc lop a1 giup toi", "action": "filter"}
+{"text": "tôi muốn ối soát lại số lượng the omã số.", "action": "verify"}
+{"text": "làm ơn khử trùng danh sách theo tên khách hàng", "action": "dedupe"}
+{"text": "toi muon doi soat diem giua hai file theo ma nhan vien di", "action": "verify"}
+{"text": "cho toi liet ke cac dong thuoc que quan dang giao.", "action": "filter"}
+{"text": "cần liệt kê các dòn gthuộc rtạng thái đang giao", "action": "filter"}
+{"text": "doi soat lai thanh tien theo ma.", "action": "verify"}
+{"text": "liet ke nhung ban ghi co so luong tren 100", "action": "filter"}
+{"text": "khử trùng danh sách theo tên khách hàng", "action": "dedupe"}
+{"text": "cho tôi đối soát lại tổng mua theo mã sv đi", "action": "verify"}
+{"text": "cho tôi liệt kê các dòng thuộc trạng thái đang giao.", "action": "filter"}
+{"text": "liệt kêcác dòng tthuộc lớp kế toán giúp tôi", "action": "filter"}
+{"text": "can khu trung danh sach theo o ten", "action": "dedupe"}
+{"text": "toi muon liet ke nhung ban ghi co tong mua tren 7 cho toi", "action": "filter"}
+{"text": "giup toi doi soat lai gia theo ma khach hang", "action": "verify"}
+{"text": "lam on doi soat lai tong mua theo ma nhan vien nhe", "action": "verify"}
+{"text": "can liet ke nhung ban ghi co tong mua tren 5 cho toi", "action": "filter"}
+{"text": "giup toi liet ke cac dong thuoc danh muc a2 di", "action": "filter"}
+{"text": "lam on khu trung mo theo ten san pham nhe", "action": "dedupe"}
+{"text": "giup toi doi soat lai tong mua theo ma khach hang", "action": "verify"}
+{"text": "can liet ke nhung ban ghi co ton kho tren 7", "action": "filter"}
+{"text": "cần khử trùng mờ theo khách hàng.", "action": "dedupe"}
+{"text": "lam ondoi soaat so luong giua hai file theo ma sp.", "action": "verify"}
+{"text": "lam on doi soat lai gia theo ma sp di", "action": "verify"}
+{"text": "ilet ke cac dong thuoc danh muc a1d i", "action": "filter"}
+{"text": "giúp tôi khử trùng danh sách theo ên sản phẩm nh", "action": "dedupe"}
+{"text": "lam on liet ke nhung ban ghi co so luong tren 5", "action": "filter"}
+{"text": "cho toi kh utrung mo theo  ten san pham di", "action": "dedupe"}
+{"text": "liệt kê các dòng thuộc danh mục thực phẩm cho tôi", "action": "filter"}
+{"text": "khu trung danh sach theo ten khach hang", "action": "dedupe"}
+{"text": "toi muon khu trung danh sach theo ho ten giup toi", "action": "dedupe"}
+{"text": "khu trung m otheo ho ten nhe", "action": "dedupe"}
+{"text": "can khu trung danh sach theo ho ten", "action": "dedupe"}
+{"text": "giúp tôi đối soát tồn kho giữa hai file theo mã cho tôi", "action": "verify"}
+{"text": "lam on khu trung mo theo ten san pham.", "action": "dedupe"}
+{"text": "cần đối soát lại điểm theo mã đơn cho tôi", "action": "verify"}
+{"text": "cho toi doi soat so luon giua hai file theo ma odn.", "action": "verify"}
+{"text": "cho toi doi soat lai ton kho theo ma sv giup toi", "action": "verify"}
+{"text": "khử trùng danh sách theo khách hàng đi", "action": "dedupe"}
+{"text": "khử trùng danh sách theo khách hàn giúp ôti", "action": "dedupe"}
+{"text": "giup toi liet ke cac dong thuoc phong ba diien tu", "action": "filter"}
+{"text": "lam on khu trung mo theo ho ten", "action": "dedupe"}
+{"text": "giúp tôi liệt kê những bản ghi có số lượng trên 10 giúp tôi", "action": "filter"}
+{"text": "tôi muốn đối soát tổng mua giữa hai file theo mã đơn", "action": "verify"}
+{"text": "hãy liệt kê các dòng thuộc phòng ban a1", "action": "filter"}
+{"text": "đối soát lại thành tiền theo mã", "action": "verify"}
+{"text": "tôi muốn khử trùng mờ theo họ tên", "action": "dedupe"}
+{"text": "cần liệt kê những bản ghi có số lượng trên 5", "action": "filter"}
+{"text": "cho toi liet ke nhung ban ghi co tong mua tren 5", "action": "filter"}
+{"text": "tôi muốn liệt kê các dòng thuộc phòng ban a1.", "action": "filter"}
+{"text": "hãy đối soát lại tồn kho theo mã khách hàng đi", "action": "verify"}
+{"text": "hay khu trung mo theo ten khach hang nhe", "action": "dedupe"}
+{"text": "odi soat lai on kho theo ma nhan vien.", "action": "verify"}

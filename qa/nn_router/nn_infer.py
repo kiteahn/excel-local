@@ -17,7 +17,7 @@ _W = None
 def _load():
     global _W
     if _W is None:
-        _W = json.loads((Path(__file__).resolve().parent / 'weights.json').read_text(encoding='utf-8'))
+        _W = json.loads((Path(__file__).resolve().parents[2] / 'nn_weights.json').read_text(encoding='utf-8'))
     return _W
 
 

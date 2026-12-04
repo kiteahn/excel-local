@@ -172,10 +172,35 @@ def run_tests():
             assert 'Ollama' in msg and 'ollama connection refused' in msg, msg
         print("PASS: Final error names the Ollama failure instead of swallowing it!")
 
+    print("\n=== 9. Test smart_local handles all 8 actions locally + Ollama schema includes dedupe ===")
+    for p, src_c, ref_c, exp_act in [
+        ("kiểm chứng theo Mã SV so sánh Điểm", ["Mã SV", "Điểm"], ["Mã SV", "Điểm"], "verify"),
+        ("quét dữ liệu tìm khóa trùng theo Mã SV", ["Mã SV", "Họ tên"], [], "scan"),
+        ("tách file theo Lớp", ["Mã SV", "Lớp"], [], "split"),
+        ("tìm các dòng nghi trùng theo Họ tên", ["Mã SV", "Họ tên"], [], "dedupe"),
+    ]:
+        ai_client._PLAN_CACHE.clear()
+        with patch('ai_client.call_openai_plan', side_effect=AssertionError("cloud must not be called")):
+            res = ai_client.request_plan(p, src_c, ref_c, provider='smart_local')
+            assert res['action'] == exp_act, (p, res)
+    captured = {}
+    def mock_local_req(endpoint, payload=None, timeout=180):
+        captured['payload'] = payload
+        return {'message': {'content': json.dumps({
+            'action': 'dedupe', 'key': 'Họ tên', 'value': '', 'ref_key': '',
+            'ref_value': '', 'selected_columns': '', 'message': 'ok'
+        })}}
+    with patch('ai_client.local_request', side_effect=mock_local_req):
+        ai_client._request_plan_ollama.cache_clear()
+        ai_client._request_plan_ollama("tìm trùng mờ", ("Họ tên",), ())
+        enum_vals = captured['payload']['format']['properties']['action']['enum']
+        assert 'dedupe' in enum_vals, enum_vals
+    print("PASS: smart_local covers all 8 actions and Ollama schema includes dedupe!")
+
     # Cleanup: the config used here lives in a temp directory and is discarded;
     # the real user config next to the code was never touched.
     _tmp_config_dir.cleanup()
-    print("\nAll 8 Smart Multi-Model Router architecture tests PASSED brilliantly!")
+    print("\nAll 9 Smart Multi-Model Router architecture tests PASSED brilliantly!")
 
 if __name__ == '__main__':
     run_tests()
