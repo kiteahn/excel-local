@@ -38,3 +38,4 @@ handoff/*.patch
 # Rust sidecar build output
 rust-core/target/
 qa/diff_fuzz_failures/
+server_data/

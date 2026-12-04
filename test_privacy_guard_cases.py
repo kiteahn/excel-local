@@ -281,6 +281,15 @@ def main():
     assert not leaks, f"{len(leaks)} unexpected PII leaks"
     assert not false_hits, f"{len(false_hits)} unexpected false redactions"
     assert false_rate <= 0.02, f"false-redaction rate {false_rate:.2%} exceeds 2%"
+    # Regression checks for zero-width bypass & selected_columns deanonymization
+    zw_masked = G('CCCD 0790\u200b9900\u200b1234 lọc Điểm')
+    assert '0790' not in zw_masked and '[CCCD_AN_DANH]' in zw_masked, zw_masked
+    import ai_client as _ac
+    _anon, _map = _ac.PrivacyGuard.anonymize_columns(['0912345678', 'Họ tên', 'user@corp.vn'])
+    _rt = _ac.PrivacyGuard.deanonymize_plan(
+        {'action': 'scan', 'key': _anon[0], 'selected_columns': f'{_anon[1]}, {_anon[2]}'}, _map
+    )
+    assert _rt['key'] == '0912345678' and 'user@corp.vn' in _rt['selected_columns'], _rt
     print("PrivacyGuard corpus: all unexpected-failure counts are zero.")
 
 _MARKERS = {

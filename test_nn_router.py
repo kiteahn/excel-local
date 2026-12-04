@@ -97,5 +97,11 @@ with_status_plan = ai_client.infer_smart_plan('đơn hàng nào chưa thanh toá
 ok('N-18 filter status keyword maps to Trạng thái when present',
    with_status_plan and with_status_plan['action'] == 'filter'
    and with_status_plan['key'] == 'Trạng thái' and with_status_plan['value'] == 'chưa thanh toán')
+mail_plan = ai_client.infer_smart_plan('tự động gửi mail báo điểm cho phụ huynh theo cột Họ tên', STUDENTS, [])
+ok('N-19 send-mail OOS request returns clarify (never filter)',
+   mail_plan and mail_plan['action'] == 'clarify')
+neg_dedupe = ai_client.infer_smart_plan('đừng có xóa dòng trùng nha, chỉ xem nhóm nghi trùng thôi', STUDENTS, [])
+ok('N-20 negated delete + dedupe routes to dedupe',
+   neg_dedupe and neg_dedupe['action'] == 'dedupe')
 
 print(f'\nAll {PASS} NN-router checks passed.')

@@ -188,6 +188,7 @@ class PrivacyGuard:
         """Strips all identifiable PII from user prompt before sending to any API."""
         if not text:
             return text
+        text = re.sub(r'[\u200b\u200c\u200d\ufeff]', '', text)
         sanitized, protected = cls._protect_context_spans(text)
         sanitized = cls.EMAIL_REGEX.sub('[EMAIL_AN_DANH]', sanitized)
         sanitized = cls.API_KEY_REGEX.sub('[KEY_AN_DANH]', sanitized)
@@ -230,9 +231,17 @@ class PrivacyGuard:
         """Restores original column names into the returned plan."""
         if not mapping or not isinstance(plan, dict):
             return plan
-        for k in ('key', 'value', 'ref_key', 'ref_value'):
-            if plan.get(k) in mapping:
-                plan[k] = mapping[plan[k]]
+        for k in ('key', 'value', 'ref_key', 'ref_value', 'selected_columns'):
+            val = plan.get(k)
+            if not isinstance(val, str) or not val:
+                continue
+            if val in mapping:
+                plan[k] = mapping[val]
+            else:
+                for alias, orig in mapping.items():
+                    if alias in val:
+                        val = val.replace(alias, orig)
+                plan[k] = val
         return plan
 
     @classmethod
@@ -786,10 +795,12 @@ def _qa_clarify_plan(p_lower: str, source_columns, reference_columns) -> dict | 
             )
         }
     removal_dup = re.search(r'(xóa|xoá|loại bỏ|remove|delete)\b[^.]{0,24}\b(trùng|duplicates?)\b', p_lower)
-    if re.search(r'(không|đừng|chưa)\s+(xóa|xoá|loại bỏ)', p_lower):
+    if re.search(r'(không|đừng|chưa)\s+(?:có\s+)?(xóa|xoá|loại bỏ)', p_lower):
         removal_dup = None  # negated removal ('không xóa, chỉ xem') is a read request
+        spaced_removal = False
     if removal_dup or delete_all or spaced_removal or any(f in p_lower for f in ['vẽ biểu đồ', 'chart', 'sắp xếp', 'sort',
                                                   'gửi email', 'gởi email', 'send email', 'qua email', 'gửi file',
+                                                  'gửi mail', 'gởi mail', 'send mail', 'qua mail',
                                                   'ra giấy', 'sang pdf', 'xuất pdf', 'ra pdf', 'export', 'sang word', 'tính thuế', 'tinh thue']):
         return {
             'action': 'clarify',
@@ -1639,7 +1650,8 @@ def _dedupe_plan(p_lower: str, source_columns) -> dict | None:
     parity note as scan/split."""
     # Removal phrasing is NEVER dedupe: v1 deletes nothing, and
     # 'làm sạch dữ liệu trùng lặp' means the clean action.
-    if any(m in p_lower for m in ('làm sạch', 'loại bỏ', 'xóa', 'xoá', 'remove', 'delete')):
+    if (any(m in p_lower for m in ('làm sạch', 'loại bỏ', 'xóa', 'xoá', 'remove', 'delete'))
+            and not re.search(r'(không|đừng|chưa)\s+(?:có\s+)?(xóa|xoá|loại bỏ)', p_lower)):
         return None
     markers = ('gần giống', 'giống nhau', 'khử trùng', 'dedupe', 'nghi trùng', 'trùng lặp')
     if not any(m in p_lower for m in markers):
