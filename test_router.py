@@ -62,7 +62,7 @@ def run_tests():
     names = [c['name'] for c in candidates]
     print("Active Candidates in priority order:", names)
     assert names[0] == 'Google Gemini (Free Tier)'
-    assert names[1] == 'Groq Cloud (Free Llama 70B)'
+    assert names[1] == 'Groq Cloud (Free)'  # F-MDL-01A: profile renamed with the verified catalog (Llama 70B retired)
     assert names[2] == 'OpenAI Official'
     print("PASS: Priority order is Gemini ➔ Groq ➔ OpenAI!")
 
@@ -102,7 +102,7 @@ def run_tests():
         plan = ai_client.request_plan("Lấy quê quán cho sinh viên theo mã", ["MSSV", "Tên"], ["MSSV", "Quê quán"])
         print("Plan returned:", plan)
         assert plan['action'] == 'lookup'
-        assert plan['engine_used'] == 'Groq Cloud (Free Llama 70B)'
+        assert plan['engine_used'] == 'Groq Cloud (Free)'  # F-MDL-01A: profile renamed with the verified catalog
         assert any('api.groq.com' in url for url in call_sequence)
         print("PASS: Automatic failover from Gemini to Groq succeeded seamlessly!")
 
@@ -158,10 +158,24 @@ def run_tests():
     finally:
         ai_client.dpapi_protect = real_protect
 
+    print("\n=== 8. Test Ollama Failure Reason Survives Into The Final Error (P4) ===")
+    ai_client._PLAN_CACHE.clear()
+    with patch('ai_client.call_openai_plan', side_effect=mock_call_all_fail), \
+         patch('ai_client.ensure_runtime'), \
+         patch('ai_client._request_plan_ollama', side_effect=RuntimeError('ollama connection refused')), \
+         patch('ai_client.infer_smart_plan', return_value=None):
+        try:
+            ai_client.request_plan("Yêu cầu lạ không heuristic nào xử lý", ["A", "B"])
+            raise AssertionError("request_plan must raise when every engine fails!")
+        except RuntimeError as exc:
+            msg = str(exc)
+            assert 'Ollama' in msg and 'ollama connection refused' in msg, msg
+        print("PASS: Final error names the Ollama failure instead of swallowing it!")
+
     # Cleanup: the config used here lives in a temp directory and is discarded;
     # the real user config next to the code was never touched.
     _tmp_config_dir.cleanup()
-    print("\nAll 7 Smart Multi-Model Router architecture tests PASSED brilliantly!")
+    print("\nAll 8 Smart Multi-Model Router architecture tests PASSED brilliantly!")
 
 if __name__ == '__main__':
     run_tests()

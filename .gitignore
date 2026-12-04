@@ -34,3 +34,7 @@ __pycache__/
 muse-upgrade.patch
 handoff/*.zip
 handoff/*.patch
+
+# Rust sidecar build output
+rust-core/target/
+qa/diff_fuzz_failures/

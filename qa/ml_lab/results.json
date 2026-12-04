@@ -1,0 +1,62 @@
+{
+  "MLP (production)": {
+    "heldout": 0.6361111111111111,
+    "corpus_acc": 0.8944444444444445,
+    "false_clean": 2,
+    "probe_wrong": {
+      "intel_eval_ext3.py": 7,
+      "intel_eval_ext4.py": 9
+    },
+    "latency_ms": 0.8293125364515516
+  },
+  "kNN (flagged)": {
+    "heldout": 0.7194444444444444,
+    "corpus_acc": 0.8777777777777778,
+    "false_clean": 3,
+    "probe_wrong": {
+      "intel_eval_ext3.py": 7,
+      "intel_eval_ext4.py": 10
+    },
+    "latency_ms": 7.635111278957791
+  },
+  "logreg": {
+    "heldout": 0.7861111111111111,
+    "corpus_acc": 0.9111111111111111,
+    "false_clean": 1,
+    "probe_wrong": {
+      "intel_eval_ext3.py": 4,
+      "intel_eval_ext4.py": 4
+    },
+    "latency_ms": 0.0023060374789767796
+  },
+  "rf": {
+    "heldout": 0.7083333333333334,
+    "corpus_acc": 0.8777777777777778,
+    "false_clean": 0,
+    "probe_wrong": {
+      "intel_eval_ext3.py": 4,
+      "intel_eval_ext4.py": 3
+    },
+    "latency_ms": 0.29919279946221244
+  },
+  "xgb": {
+    "heldout": 0.75,
+    "corpus_acc": 0.9111111111111111,
+    "false_clean": 1,
+    "probe_wrong": {
+      "intel_eval_ext3.py": 5,
+      "intel_eval_ext4.py": 4
+    },
+    "latency_ms": 0.04664791954888238
+  },
+  "lgbm": {
+    "heldout": 0.7888888888888889,
+    "corpus_acc": 0.9,
+    "false_clean": 1,
+    "probe_wrong": {
+      "intel_eval_ext3.py": 5,
+      "intel_eval_ext4.py": 5
+    },
+    "latency_ms": 0.1762125227186415
+  }
+}

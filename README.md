@@ -1,4 +1,4 @@
-# Excel Local Lazy (v0.6.0)
+# Excel Local Lazy (v0.7.1)
 
 Ứng dụng Windows xử lý bảng tính với Smart Multi-Model Router (luân phiên các nhà cung cấp người dùng đã cấu hình khóa: Google Gemini, Groq Cloud, OpenAI/OpenRouter hoặc endpoint tương thích, và Ollama Local), tính năng tự chữa lành ô gộp/tiêu đề và đối soát độc lập bằng native Excel Desktop. Người dùng tự chọn động cơ: chế độ cục bộ (heuristic/Ollama) không gửi gì ra ngoài; chế độ cloud gửi **tên cột và câu yêu cầu đã qua bước che PII bằng regex** tới nhà cung cấp đã chọn — không gửi dữ liệu hàng (xem mục "Bảo mật & quyền riêng tư" để biết giới hạn).
 
@@ -31,7 +31,7 @@ Chạy một lần `Tao-Shortcut.bat` để tạo biểu tượng **Excel Local 
 |---|---|
 | Lọc & Trích xuất | Lọc dòng dữ liệu theo từ khóa/chức vụ (cán sự, lớp trưởng, tổ trưởng...), điều kiện số (>=, <=, >, <) hoặc không trống từ **1 file đơn lẻ** (KHÔNG CẦN file đối chiếu); hỗ trợ trích xuất riêng các cột mong muốn (Column Projection / Trích chọn cột); tự động bỏ qua banner hành chính ("Cộng hòa...", "Độc lập...") |
 | Đối chiếu | Khớp khóa chính xác, công thức INDEX/MATCH từ mẫu cố định, liệt kê `KHOP`, `KHONG_TIM_THAY`, `KHOA_TRUNG`, `KHOA_TRONG` |
-| Kiểm chứng đối chiếu | **Chỉ đọc**: so từng dòng file gốc với file đối chiếu theo khóa, báo cáo dòng khớp / dòng lệch (kèm giá trị hai bên) / thiếu trong file đối chiếu / khóa trùng / khóa chỉ có ở file đối chiếu; xuất báo cáo CSV, không sửa file nào. Số so theo giá trị (`500.000` = `500000`), chữ so sau chuẩn NFC, bỏ khoảng trắng thừa, không phân biệt hoa thường |
+| Kiểm chứng đối chiếu | **Chỉ đọc**: so từng dòng file gốc với file đối chiếu theo khóa, báo cáo dòng khớp / dòng lệch (kèm giá trị hai bên) / thiếu trong file đối chiếu / khóa trùng / khóa chỉ có ở file đối chiếu; xuất báo cáo CSV, không sửa file nào. Số so theo giá trị (`500.000` = `500000`), chữ so sau chuẩn NFC, bỏ khoảng trắng thừa, không phân biệt hoa thường. **Hỗ trợ chạy hàng loạt (batch)**: đối chiếu cả thư mục file nguồn với một file đối chiếu, báo cáo CSV riêng từng file + JSON tổng hợp (khớp/lệch/thiếu/trùng/trống), lỗi từng file được cô lập |
 | Tổng hợp | Cộng một cột số theo nhóm; SUM/COUNT trên vùng riêng của từng nhóm trong Excel được so với tổng Decimal và số dòng tính độc lập bằng Python |
 | Làm sạch | Bỏ khoảng trắng đầu/cuối và chuẩn NFC ở một cột, trên sheet kết quả; không xóa dòng trùng |
 | AI tiếng Việt | Tự động phân tích yêu cầu ngôn ngữ tự nhiên thành một trong các thao tác lookup/summary/clean/filter/verify (hoặc clarify để hỏi lại); tự động nhận diện ý định lọc cán sự/điểm số và ý định kiểm chứng dữ liệu |
@@ -144,4 +144,4 @@ python -X utf8 app.py --source "examples/ho-so-mau.xlsx" --reference "examples/d
 
 Sau khi kiểm tra JSON, lưu đúng đối tượng `preview.plan` thành `plan.json`. Chạy lại cùng nguồn/sheet/hàng tiêu đề và tùy chọn PDF, dùng `--plan plan.json --approve TOKEN`, với TOKEN là `preview.approval_token` đã xem. Thay đổi bất kỳ thành phần được chấp nhận sẽ bị từ chối và cần xem trước lại. `--ref-header-row` hỗ trợ hàng tiêu đề riêng cho danh mục.
 
-Khởi động ứng dụng bằng `start.cmd` hoặc `python app.py` để trải nghiệm phiên bản **v0.6.0** với đầy đủ các nâng cấp mới nhất.
+Khởi động ứng dụng bằng `start.cmd` hoặc `python app.py` để trải nghiệm phiên bản **v0.7.1** với đầy đủ các nâng cấp mới nhất.

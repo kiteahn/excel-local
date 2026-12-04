@@ -1,0 +1,447 @@
+[
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã SV",
+   "message": "Đối chiếu cột 'Mã SV' với 'Mã SV' để lấy giá trị 'Quê quán' từ danh mục.",
+   "ref_key": "Mã SV",
+   "ref_value": "Quê quán",
+   "value": ""
+  },
+  "prompt": "Đối chiếu theo Mã SV để lấy Quê quán từ danh mục"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã SV",
+   "message": "Đối chiếu cột 'Mã SV' với 'Mã SV' để lấy giá trị 'Học bổng' từ danh mục.",
+   "ref_key": "Mã SV",
+   "ref_value": "Học bổng",
+   "value": ""
+  },
+  "prompt": "Lấy Học bổng ở file danh mục theo Mã SV"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã SV",
+   "message": "Đối chiếu cột 'Mã SV' với 'Mã SV' để lấy giá trị 'Họ tên' từ danh mục.",
+   "ref_key": "Mã SV",
+   "ref_value": "Họ tên",
+   "value": ""
+  },
+  "prompt": "Kéo Họ tên từ danh mục theo Mã SV"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "MSSV",
+   "message": "Đối chiếu cột 'MSSV' với 'Mã sinh viên' để lấy giá trị 'Địa chỉ' từ danh mục.",
+   "ref_key": "Mã sinh viên",
+   "ref_value": "Địa chỉ",
+   "value": ""
+  },
+  "prompt": "Vlookup theo MSSV lấy Địa chỉ"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã SV",
+   "message": "Đối chiếu cột 'Mã SV' với 'Mã SV' để lấy giá trị 'Quê quán' từ danh mục.",
+   "ref_key": "Mã SV",
+   "ref_value": "Quê quán",
+   "value": ""
+  },
+  "prompt": "Đối chiếu để lấy giá trị Quê quán"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã hàng",
+   "message": "Đối chiếu cột 'Mã hàng' với 'Mã hàng' để lấy giá trị 'Giá bán' từ danh mục.",
+   "ref_key": "Mã hàng",
+   "ref_value": "Giá bán",
+   "value": ""
+  },
+  "prompt": "Ghép bảng theo Mã hàng lấy Giá bán"
+ },
+ {
+  "plan": null,
+  "prompt": "Áp Giá bán lên cột VR theo Mã hàng"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã hàng",
+   "message": "Đối chiếu cột 'Mã hàng' với 'Mã hàng' để lấy giá trị 'Giá bán' từ danh mục vào cột 'TTVR'.",
+   "ref_key": "Mã hàng",
+   "ref_value": "Giá bán",
+   "value": "TTVR"
+  },
+  "prompt": "Điền Giá bán vào cột TTVR theo Mã hàng"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã hàng",
+   "message": "Đối chiếu cột 'Mã hàng' với 'Mã hàng' để lấy giá trị 'VR sau KT' từ danh mục.",
+   "ref_key": "Mã hàng",
+   "ref_value": "VR sau KT",
+   "value": ""
+  },
+  "prompt": "Lấy VR sau KT từ danh mục theo Mã hàng"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã hàng",
+   "message": "Đối chiếu cột 'Mã hàng' với 'Mã hàng' để lấy giá trị 'Đơn vị' từ danh mục.",
+   "ref_key": "Mã hàng",
+   "ref_value": "Đơn vị",
+   "value": ""
+  },
+  "prompt": "Tra cứu danh mục lấy Đơn vị theo Mã hàng"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã đơn",
+   "message": "Đối chiếu cột 'Mã đơn' với 'Mã hàng' để lấy giá trị 'Tên hàng' từ danh mục.",
+   "ref_key": "Mã hàng",
+   "ref_value": "Tên hàng",
+   "value": ""
+  },
+  "prompt": "Đối chiếu theo Mã đơn lấy Tên hàng"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã hàng",
+   "message": "Đối chiếu cột 'Mã hàng' với 'Mã hàng' để lấy giá trị 'Tên hàng' từ danh mục.",
+   "ref_key": "Mã hàng",
+   "ref_value": "Tên hàng",
+   "value": ""
+  },
+  "prompt": "Đối chiếu theo Mã hàng lấy Tên hàng"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã SV",
+   "message": "Đối chiếu cột 'Mã SV' với 'Mã SV' để lấy giá trị 'Quê quán' từ danh mục.",
+   "ref_key": "Mã SV",
+   "ref_value": "Quê quán",
+   "value": ""
+  },
+  "prompt": "Bổ sung Quê quán cho sinh viên"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã SV",
+   "message": "Đối chiếu cột 'Mã SV' với 'Mã SV' để lấy giá trị 'Học bổng' từ danh mục.",
+   "ref_key": "Mã SV",
+   "ref_value": "Học bổng",
+   "value": ""
+  },
+  "prompt": "Chèn Học bổng vào bảng theo Mã SV"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã SV",
+   "message": "Đối chiếu cột 'Mã SV' với 'Mã SV' để lấy giá trị 'Họ tên' từ danh mục.",
+   "ref_key": "Mã SV",
+   "ref_value": "Họ tên",
+   "value": ""
+  },
+  "prompt": "Lấy thông tin từ file danh mục"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã SV",
+   "message": "Đối chiếu cột 'Mã SV' với 'Mã SV' để lấy giá trị 'Họ tên' từ danh mục.",
+   "ref_key": "Mã SV",
+   "ref_value": "Họ tên",
+   "value": ""
+  },
+  "prompt": "Đối chiếu với danh mục"
+ },
+ {
+  "plan": {
+   "action": "clarify",
+   "key": "",
+   "message": "Yêu cầu đối chiếu/tra cứu cần có file Danh mục tham chiếu.\nVui lòng chọn và nạp file ở khung \"File đối chiếu / Danh mục\" (ở bên dưới), sau đó bấm Đề xuất lại.",
+   "ref_key": "",
+   "ref_value": "",
+   "value": ""
+  },
+  "prompt": "Đối chiếu theo Mã SV"
+ },
+ {
+  "plan": {
+   "action": "clarify",
+   "key": "",
+   "message": "Yêu cầu đối chiếu/tra cứu cần có file Danh mục tham chiếu.\nVui lòng chọn và nạp file ở khung \"File đối chiếu / Danh mục\" (ở bên dưới), sau đó bấm Đề xuất lại.",
+   "ref_key": "",
+   "ref_value": "",
+   "value": ""
+  },
+  "prompt": "Tra cứu mã số sinh viên"
+ },
+ {
+  "plan": {
+   "action": "clarify",
+   "key": "",
+   "message": "Yêu cầu đối chiếu/tra cứu cần có file Danh mục tham chiếu.\nVui lòng chọn và nạp file ở khung \"File đối chiếu / Danh mục\" (ở bên dưới), sau đó bấm Đề xuất lại.",
+   "ref_key": "",
+   "ref_value": "",
+   "value": ""
+  },
+  "prompt": "Vlookup lấy quê quán"
+ },
+ {
+  "plan": {
+   "action": "filter",
+   "key": "Lớp",
+   "message": "Lọc danh sách các cán sự (lớp trưởng, tổ trưởng, bí thư, phó bí thư, lớp phó, thủ quỹ, cán sự) theo cột 'Lớp'.",
+   "ref_key": "",
+   "selected_columns": "",
+   "value": "lớp trưởng, tổ trưởng, bí thư, phó bí thư, lớp phó, thủ quỹ, cán sự"
+  },
+  "prompt": "Lọc cán sự lớp"
+ },
+ {
+  "plan": {
+   "action": "filter",
+   "key": "Lớp",
+   "message": "Lọc danh sách các cán sự (lớp trưởng) theo cột 'Lớp'.",
+   "ref_key": "",
+   "selected_columns": "",
+   "value": "lớp trưởng"
+  },
+  "prompt": "Lọc sinh viên lớp trưởng"
+ },
+ {
+  "plan": {
+   "action": "verify",
+   "key": "Mã SV",
+   "message": "Kiểm chứng file gốc theo khóa 'Mã SV', so sánh các cột: Họ tên.",
+   "ref_key": "Mã SV",
+   "ref_value": "",
+   "selected_columns": "Họ tên",
+   "value": ""
+  },
+  "prompt": "Đối chiếu kiểm tra Điểm có khớp không"
+ },
+ {
+  "plan": {
+   "action": "verify",
+   "key": "Mã SV",
+   "message": "Kiểm chứng file gốc theo khóa 'Mã SV', so sánh các cột: Họ tên.",
+   "ref_key": "Mã SV",
+   "ref_value": "",
+   "selected_columns": "Họ tên",
+   "value": ""
+  },
+  "prompt": "Kiểm chứng dữ liệu theo Mã SV"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã SV",
+   "message": "Đối chiếu cột 'Mã SV' với 'Mã SV' để lấy giá trị 'Họ tên' từ danh mục.",
+   "ref_key": "Mã SV",
+   "ref_value": "Họ tên",
+   "value": ""
+  },
+  "prompt": "Lấy riêng sinh viên đăng ký team"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã SV",
+   "message": "Đối chiếu cột 'Mã SV' với 'Mã SV' để lấy giá trị 'Họ tên' từ danh mục.",
+   "ref_key": "Mã SV",
+   "ref_value": "Họ tên",
+   "value": ""
+  },
+  "prompt": "Áp lên bảng điểm"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã SV",
+   "message": "Đối chiếu cột 'Mã SV' với 'Mã SV' để lấy giá trị 'Họ tên' từ danh mục.",
+   "ref_key": "Mã SV",
+   "ref_value": "Họ tên",
+   "value": ""
+  },
+  "prompt": "Điền vào file này"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "MSSV",
+   "message": "Đối chiếu cột 'MSSV' với 'Mã sinh viên' để lấy giá trị 'Địa chỉ' từ danh mục.",
+   "ref_key": "Mã sinh viên",
+   "ref_value": "Địa chỉ",
+   "value": ""
+  },
+  "prompt": "Theo MSSV ghép Địa chỉ"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "MSSV",
+   "message": "Đối chiếu cột 'MSSV' với 'Mã sinh viên' để lấy giá trị 'Địa chỉ' từ danh mục.",
+   "ref_key": "Mã sinh viên",
+   "ref_value": "Địa chỉ",
+   "value": ""
+  },
+  "prompt": "Khớp theo Khoa lấy Địa chỉ"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Họ tên",
+   "message": "Đối chiếu cột 'Họ tên' với 'Họ tên' để lấy giá trị 'Học bổng' từ danh mục vào cột 'Mã SV'.",
+   "ref_key": "Họ tên",
+   "ref_value": "Học bổng",
+   "value": "Mã SV"
+  },
+  "prompt": "Dựa vào Mã SV lấy Học bổng"
+ },
+ {
+  "plan": null,
+  "prompt": "Bằng Mã SV tra Quê quán"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã SV",
+   "message": "Đối chiếu cột 'Mã SV' với 'Mã SV' để lấy giá trị 'Họ tên' từ danh mục.",
+   "ref_key": "Mã SV",
+   "ref_value": "Họ tên",
+   "value": ""
+  },
+  "prompt": "Đối chiếu họ tên sinh viên"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "MSSV",
+   "message": "Đối chiếu cột 'MSSV' với 'Mã sinh viên' để lấy giá trị 'Tên' từ danh mục.",
+   "ref_key": "Mã sinh viên",
+   "ref_value": "Tên",
+   "value": ""
+  },
+  "prompt": "Lấy Tên từ danh mục theo MSSV"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã SV",
+   "message": "Đối chiếu cột 'Mã SV' với 'Mã SV' để lấy giá trị 'Họ tên' từ danh mục.",
+   "ref_key": "Mã SV",
+   "ref_value": "Họ tên",
+   "value": ""
+  },
+  "prompt": "Ghép theo số thứ tự"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "A",
+   "message": "Đối chiếu cột 'A' với 'A' để lấy giá trị 'C' từ danh mục.",
+   "ref_key": "A",
+   "ref_value": "C",
+   "value": ""
+  },
+  "prompt": "Đối chiếu lấy giá trị"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "X",
+   "message": "Đối chiếu cột 'X' với 'X' để lấy giá trị 'Z' từ danh mục.",
+   "ref_key": "X",
+   "ref_value": "Z",
+   "value": ""
+  },
+  "prompt": "Tra cứu tham chiếu"
+ },
+ {
+  "plan": null,
+  "prompt": "Xin chào"
+ },
+ {
+  "plan": {
+   "action": "summary",
+   "agg": "sum",
+   "key": "Lớp",
+   "lenient_numbers": true,
+   "message": "Tính tổng cột 'Điểm' theo từng nhóm 'Lớp'.",
+   "ref_key": "",
+   "ref_value": "",
+   "value": "Điểm"
+  },
+  "prompt": "Tính tổng Điểm theo Lớp"
+ },
+ {
+  "plan": {
+   "action": "filter",
+   "key": "Điểm",
+   "message": "Lọc các dòng có 'Điểm' > 8.",
+   "ref_key": "",
+   "selected_columns": "",
+   "value": "> 8"
+  },
+  "prompt": "Lọc Điểm trên 8"
+ },
+ {
+  "plan": {
+   "action": "clean",
+   "key": "Họ tên",
+   "message": "Làm sạch khoảng trắng thừa và chuẩn hóa Unicode cột 'Họ tên'.",
+   "ref_key": "",
+   "ref_value": "",
+   "value": ""
+  },
+  "prompt": "Làm sạch cột Họ tên"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã SV",
+   "message": "Đối chiếu cột 'Mã SV' với 'Mã SV' để lấy giá trị 'Quê quán' từ danh mục.",
+   "ref_key": "Mã SV",
+   "ref_value": "Quê quán",
+   "value": ""
+  },
+  "prompt": "Đối chiếu theo Lớp lấy Quê quán"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã hàng",
+   "message": "Đối chiếu cột 'Mã hàng' với 'Mã hàng' để lấy giá trị 'Giá' từ danh mục.",
+   "ref_key": "Mã hàng",
+   "ref_value": "Giá",
+   "value": ""
+  },
+  "prompt": "Đối chiếu theo Mã hàng lấy Giá"
+ },
+ {
+  "plan": {
+   "action": "lookup",
+   "key": "Mã",
+   "message": "Đối chiếu cột 'Mã' với 'Mã' để lấy giá trị 'Giá' từ danh mục.",
+   "ref_key": "Mã",
+   "ref_value": "Giá",
+   "value": ""
+  },
+  "prompt": "Đối chiếu theo Mã lấy Giá"
+ }
+]

@@ -84,7 +84,10 @@ CASES = [
 
 def run():
     for prompt, src, ref, expected in CASES:
-        result = ai_client.infer_smart_plan(prompt, list(src), list(ref))
+        # INTEL boundary: this golden set pins the deterministic
+        # pass-1 engine (the layer Rust implements). The NN recovery
+        # layer above it is scored by qa/intel_report.py instead.
+        result = ai_client.infer_smart_plan_pass1(prompt, list(src), list(ref))
         if expected is None:
             assert result is None, f'{prompt!r}: expected None, got {result}'
             continue

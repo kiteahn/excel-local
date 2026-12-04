@@ -1,0 +1,1378 @@
+[
+ {
+  "case": "lookup-clean",
+  "name": "Ket_qua_tok",
+  "sheets": [
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "_EL_tok",
+    "rows": [
+     [
+      "Khoa_chuan_hoa",
+      "Gia_tri",
+      "",
+      "Khoa_nguon"
+     ],
+     [
+      "00123",
+      "Nguyễn An",
+      "",
+      "00123"
+     ],
+     [
+      "",
+      null,
+      "",
+      "00124"
+     ],
+     [
+      "",
+      null,
+      "",
+      "00999"
+     ],
+     [
+      "",
+      null,
+      "",
+      ""
+     ],
+     [
+      "",
+      null,
+      "",
+      "00125"
+     ]
+    ]
+   },
+   {
+    "formats": [
+     {
+      "col": 5,
+      "format": "#,##0.00",
+      "row": 3
+     }
+    ],
+    "formulas": [
+     {
+      "col": 7,
+      "expected": "Nguyễn An",
+      "formula": "=IF(INDEX('_EL_tok'!$B$2:$B$2,MATCH(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE('_EL_tok'!$D$2,\"~\",\"~~\"),\"*\",\"~*\"),\"?\",\"~?\"),'_EL_tok'!$A$2:$A$2,0))=\"\",\"\",INDEX('_EL_tok'!$B$2:$B$2,MATCH(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE('_EL_tok'!$D$2,\"~\",\"~~\"),\"*\",\"~*\"),\"?\",\"~?\"),'_EL_tok'!$A$2:$A$2,0)))",
+      "row": 2
+     }
+    ],
+    "name": "Ket_qua_tok",
+    "rows": [
+     [
+      "STT",
+      "Mã hồ sơ",
+      "Họ tên",
+      "Lớp",
+      "Điểm",
+      "Học phí",
+      "Họ tên (đối chiếu)"
+     ],
+     [
+      1,
+      "00123",
+      "Nguyễn  An",
+      "A1",
+      8.5,
+      "500.000",
+      null
+     ],
+     [
+      2,
+      "00124",
+      "Trần Bình",
+      "A1",
+      6.0,
+      "750.000",
+      null
+     ],
+     [
+      3,
+      "00999",
+      "Lê Cúc",
+      "B2",
+      9.25,
+      "1.250.500",
+      null
+     ],
+     [
+      4,
+      "",
+      "Không Mã",
+      "B2",
+      4.0,
+      "100.000",
+      null
+     ],
+     [
+      5,
+      "00125",
+      "Phạm Dũng",
+      "A1",
+      8.0,
+      "200.000",
+      null
+     ]
+    ]
+   },
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "Kiem_tra_tok",
+    "rows": [
+     [
+      "Hang_muc",
+      "Ket_qua"
+     ],
+     [
+      "Thao_tac",
+      "lookup"
+     ],
+     [
+      "Sheet_nguon",
+      "Data"
+     ],
+     [
+      "SHA256_nguon",
+      "h-src.xlsx"
+     ],
+     [
+      "Chinh_sach_khoa",
+      "NFC, bo khoang trang hai dau, khong phan biet hoa thuong; giu so 0 dau"
+     ],
+     [
+      "Cong_thuc_can_doi_soat",
+      1
+     ],
+     [
+      "action",
+      "lookup"
+     ],
+     [
+      "source_rows",
+      "5"
+     ],
+     [
+      "blank_keys",
+      "1"
+     ],
+     [
+      "matched",
+      "1"
+     ],
+     [
+      "missing",
+      "3"
+     ],
+     [
+      "duplicate",
+      "1"
+     ],
+     [
+      "reference_duplicate_keys",
+      "1"
+     ]
+    ]
+   }
+  ],
+  "stats": {
+   "action": "lookup",
+   "blank_keys": 1,
+   "duplicate": 1,
+   "matched": 1,
+   "missing": 3,
+   "reference_duplicate_keys": 1,
+   "source_rows": 5
+  }
+ },
+ {
+  "case": "lookup-legacy",
+  "name": "Ket_qua_tok",
+  "sheets": [
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "_EL_tok",
+    "rows": [
+     [
+      "Khoa_chuan_hoa",
+      "Gia_tri"
+     ],
+     [
+      "00123",
+      "Nguyễn An"
+     ]
+    ]
+   },
+   {
+    "formats": [
+     {
+      "col": 5,
+      "format": "#,##0.00",
+      "row": 3
+     }
+    ],
+    "formulas": [
+     {
+      "col": 7,
+      "expected": "Nguyễn An",
+      "formula": "=IF(INDEX('_EL_tok'!$B$2:$B$2,MATCH(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(I2,\"~\",\"~~\"),\"*\",\"~*\"),\"?\",\"~?\"),'_EL_tok'!$A$2:$A$2,0))=\"\",\"\",INDEX('_EL_tok'!$B$2:$B$2,MATCH(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(I2,\"~\",\"~~\"),\"*\",\"~*\"),\"?\",\"~?\"),'_EL_tok'!$A$2:$A$2,0)))",
+      "row": 2
+     }
+    ],
+    "name": "Ket_qua_tok",
+    "rows": [
+     [
+      "STT",
+      "Mã hồ sơ",
+      "Họ tên",
+      "Lớp",
+      "Điểm",
+      "Học phí",
+      "Giá trị đối chiếu",
+      "Trạng thái đối chiếu",
+      "Khóa chuẩn hóa"
+     ],
+     [
+      1,
+      "00123",
+      "Nguyễn  An",
+      "A1",
+      8.5,
+      "500.000",
+      null,
+      "KHOP",
+      "00123"
+     ],
+     [
+      2,
+      "00124",
+      "Trần Bình",
+      "A1",
+      6.0,
+      "750.000",
+      null,
+      "KHOA_TRUNG",
+      "00124"
+     ],
+     [
+      3,
+      "00999",
+      "Lê Cúc",
+      "B2",
+      9.25,
+      "1.250.500",
+      null,
+      "KHONG_TIM_THAY",
+      "00999"
+     ],
+     [
+      4,
+      "",
+      "Không Mã",
+      "B2",
+      4.0,
+      "100.000",
+      null,
+      "KHOA_TRONG",
+      ""
+     ],
+     [
+      5,
+      "00125",
+      "Phạm Dũng",
+      "A1",
+      8.0,
+      "200.000",
+      null,
+      "KHONG_TIM_THAY",
+      "00125"
+     ]
+    ]
+   },
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "Kiem_tra_tok",
+    "rows": [
+     [
+      "Hang_muc",
+      "Ket_qua"
+     ],
+     [
+      "Thao_tac",
+      "lookup"
+     ],
+     [
+      "Sheet_nguon",
+      "Data"
+     ],
+     [
+      "SHA256_nguon",
+      "h-src.xlsx"
+     ],
+     [
+      "Chinh_sach_khoa",
+      "NFC, bo khoang trang hai dau, khong phan biet hoa thuong; giu so 0 dau"
+     ],
+     [
+      "Cong_thuc_can_doi_soat",
+      1
+     ],
+     [
+      "action",
+      "lookup"
+     ],
+     [
+      "source_rows",
+      "5"
+     ],
+     [
+      "blank_keys",
+      "1"
+     ],
+     [
+      "matched",
+      "1"
+     ],
+     [
+      "missing",
+      "3"
+     ],
+     [
+      "duplicate",
+      "1"
+     ],
+     [
+      "reference_duplicate_keys",
+      "1"
+     ]
+    ]
+   }
+  ],
+  "stats": {
+   "action": "lookup",
+   "blank_keys": 1,
+   "duplicate": 1,
+   "matched": 1,
+   "missing": 3,
+   "reference_duplicate_keys": 1,
+   "source_rows": 5
+  }
+ },
+ {
+  "case": "summary-sum",
+  "name": "Ket_qua_tok",
+  "sheets": [
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "_EL_tok",
+    "rows": [
+     [
+      "Nhom_chuan_hoa",
+      "Gia_tri"
+     ],
+     [
+      "a1",
+      8.5
+     ],
+     [
+      "a1",
+      6.0
+     ],
+     [
+      "a1",
+      8.0
+     ],
+     [
+      "b2",
+      9.25
+     ],
+     [
+      "b2",
+      4.0
+     ]
+    ]
+   },
+   {
+    "formats": [],
+    "formulas": [
+     {
+      "col": 2,
+      "expected": 3,
+      "formula": "=IF(A2='_EL_tok'!$A$2,COUNT('_EL_tok'!$B$2:$B$4),NA())",
+      "row": 2
+     },
+     {
+      "col": 3,
+      "expected": 22.5,
+      "formula": "=IF(A2='_EL_tok'!$A$2,SUM('_EL_tok'!$B$2:$B$4),NA())",
+      "row": 2
+     },
+     {
+      "col": 2,
+      "expected": 2,
+      "formula": "=IF(A3='_EL_tok'!$A$5,COUNT('_EL_tok'!$B$5:$B$6),NA())",
+      "row": 3
+     },
+     {
+      "col": 3,
+      "expected": 13.25,
+      "formula": "=IF(A3='_EL_tok'!$A$5,SUM('_EL_tok'!$B$5:$B$6),NA())",
+      "row": 3
+     }
+    ],
+    "name": "Ket_qua_tok",
+    "rows": [
+     [
+      "Nhom_chuan_hoa",
+      "So_dong",
+      "Tong"
+     ],
+     [
+      "a1",
+      null,
+      null
+     ],
+     [
+      "b2",
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "Kiem_tra_tok",
+    "rows": [
+     [
+      "Hang_muc",
+      "Ket_qua"
+     ],
+     [
+      "Thao_tac",
+      "summary"
+     ],
+     [
+      "Sheet_nguon",
+      "Data"
+     ],
+     [
+      "SHA256_nguon",
+      "h-src.xlsx"
+     ],
+     [
+      "Chinh_sach_khoa",
+      "NFC, bo khoang trang hai dau, khong phan biet hoa thuong; giu so 0 dau"
+     ],
+     [
+      "Cong_thuc_can_doi_soat",
+      4
+     ],
+     [
+      "action",
+      "summary"
+     ],
+     [
+      "source_rows",
+      "5"
+     ],
+     [
+      "blank_keys",
+      "0"
+     ],
+     [
+      "total_rows_skipped",
+      "0"
+     ],
+     [
+      "groups",
+      "2"
+     ],
+     [
+      "independent_total",
+      "35.75"
+     ],
+     [
+      "agg",
+      "sum"
+     ]
+    ]
+   }
+  ],
+  "stats": {
+   "action": "summary",
+   "agg": "sum",
+   "blank_keys": 0,
+   "groups": 2,
+   "independent_total": "35.75",
+   "source_rows": 5,
+   "total_rows_skipped": 0
+  }
+ },
+ {
+  "case": "summary-avg-lenient",
+  "name": "Ket_qua_tok",
+  "sheets": [
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "_EL_tok",
+    "rows": [
+     [
+      "Nhom_chuan_hoa",
+      "Gia_tri"
+     ],
+     [
+      "a1",
+      500000.0
+     ],
+     [
+      "a1",
+      250000.0
+     ],
+     [
+      "b2",
+      100000.0
+     ]
+    ]
+   },
+   {
+    "formats": [],
+    "formulas": [
+     {
+      "col": 2,
+      "expected": 2,
+      "formula": "=IF(A2='_EL_tok'!$A$2,COUNT('_EL_tok'!$B$2:$B$3),NA())",
+      "row": 2
+     },
+     {
+      "col": 3,
+      "expected": 375000.0,
+      "formula": "=IF(A2='_EL_tok'!$A$2,AVERAGE('_EL_tok'!$B$2:$B$3),NA())",
+      "row": 2
+     },
+     {
+      "col": 2,
+      "expected": 1,
+      "formula": "=IF(A3='_EL_tok'!$A$4,COUNT('_EL_tok'!$B$4:$B$4),NA())",
+      "row": 3
+     },
+     {
+      "col": 3,
+      "expected": 100000.0,
+      "formula": "=IF(A3='_EL_tok'!$A$4,AVERAGE('_EL_tok'!$B$4:$B$4),NA())",
+      "row": 3
+     }
+    ],
+    "name": "Ket_qua_tok",
+    "rows": [
+     [
+      "Nhom_chuan_hoa",
+      "So_dong",
+      "Trung_binh"
+     ],
+     [
+      "a1",
+      null,
+      null
+     ],
+     [
+      "b2",
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "Kiem_tra_tok",
+    "rows": [
+     [
+      "Hang_muc",
+      "Ket_qua"
+     ],
+     [
+      "Thao_tac",
+      "summary"
+     ],
+     [
+      "Sheet_nguon",
+      "Data"
+     ],
+     [
+      "SHA256_nguon",
+      "h-s.xlsx"
+     ],
+     [
+      "Chinh_sach_khoa",
+      "NFC, bo khoang trang hai dau, khong phan biet hoa thuong; giu so 0 dau"
+     ],
+     [
+      "Cong_thuc_can_doi_soat",
+      4
+     ],
+     [
+      "action",
+      "summary"
+     ],
+     [
+      "source_rows",
+      "4"
+     ],
+     [
+      "blank_keys",
+      "1"
+     ],
+     [
+      "total_rows_skipped",
+      "1"
+     ],
+     [
+      "groups",
+      "2"
+     ],
+     [
+      "independent_total",
+      "850000"
+     ],
+     [
+      "agg",
+      "avg"
+     ]
+    ]
+   }
+  ],
+  "stats": {
+   "action": "summary",
+   "agg": "avg",
+   "blank_keys": 1,
+   "groups": 2,
+   "independent_total": "850000",
+   "source_rows": 4,
+   "total_rows_skipped": 1
+  }
+ },
+ {
+  "case": "summary-sum-lenient",
+  "name": "Ket_qua_tok",
+  "sheets": [
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "_EL_tok",
+    "rows": [
+     [
+      "Nhom_chuan_hoa",
+      "Gia_tri"
+     ],
+     [
+      "a1",
+      500000.0
+     ],
+     [
+      "a1",
+      250000.0
+     ],
+     [
+      "b2",
+      100000.0
+     ]
+    ]
+   },
+   {
+    "formats": [],
+    "formulas": [
+     {
+      "col": 2,
+      "expected": 2,
+      "formula": "=IF(A2='_EL_tok'!$A$2,COUNT('_EL_tok'!$B$2:$B$3),NA())",
+      "row": 2
+     },
+     {
+      "col": 3,
+      "expected": 750000.0,
+      "formula": "=IF(A2='_EL_tok'!$A$2,SUM('_EL_tok'!$B$2:$B$3),NA())",
+      "row": 2
+     },
+     {
+      "col": 2,
+      "expected": 1,
+      "formula": "=IF(A3='_EL_tok'!$A$4,COUNT('_EL_tok'!$B$4:$B$4),NA())",
+      "row": 3
+     },
+     {
+      "col": 3,
+      "expected": 100000.0,
+      "formula": "=IF(A3='_EL_tok'!$A$4,SUM('_EL_tok'!$B$4:$B$4),NA())",
+      "row": 3
+     }
+    ],
+    "name": "Ket_qua_tok",
+    "rows": [
+     [
+      "Nhom_chuan_hoa",
+      "So_dong",
+      "Tong"
+     ],
+     [
+      "a1",
+      null,
+      null
+     ],
+     [
+      "b2",
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "Kiem_tra_tok",
+    "rows": [
+     [
+      "Hang_muc",
+      "Ket_qua"
+     ],
+     [
+      "Thao_tac",
+      "summary"
+     ],
+     [
+      "Sheet_nguon",
+      "Data"
+     ],
+     [
+      "SHA256_nguon",
+      "h-s.xlsx"
+     ],
+     [
+      "Chinh_sach_khoa",
+      "NFC, bo khoang trang hai dau, khong phan biet hoa thuong; giu so 0 dau"
+     ],
+     [
+      "Cong_thuc_can_doi_soat",
+      4
+     ],
+     [
+      "action",
+      "summary"
+     ],
+     [
+      "source_rows",
+      "4"
+     ],
+     [
+      "blank_keys",
+      "1"
+     ],
+     [
+      "total_rows_skipped",
+      "1"
+     ],
+     [
+      "groups",
+      "2"
+     ],
+     [
+      "independent_total",
+      "850000"
+     ],
+     [
+      "agg",
+      "sum"
+     ]
+    ]
+   }
+  ],
+  "stats": {
+   "action": "summary",
+   "agg": "sum",
+   "blank_keys": 1,
+   "groups": 2,
+   "independent_total": "850000",
+   "source_rows": 4,
+   "total_rows_skipped": 1
+  }
+ },
+ {
+  "case": "filter-numeric",
+  "name": "Ket_qua_tok",
+  "sheets": [
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "Ket_qua_tok",
+    "rows": [
+     [
+      "STT",
+      "Mã hồ sơ",
+      "Họ tên",
+      "Lớp",
+      "Điểm",
+      "Học phí"
+     ],
+     [
+      1,
+      "00123",
+      "Nguyễn  An",
+      "A1",
+      8.5,
+      "500.000"
+     ],
+     [
+      3,
+      "00999",
+      "Lê Cúc",
+      "B2",
+      9.25,
+      "1.250.500"
+     ]
+    ]
+   },
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "Kiem_tra_tok",
+    "rows": [
+     [
+      "Hang_muc",
+      "Ket_qua"
+     ],
+     [
+      "Thao_tac",
+      "filter"
+     ],
+     [
+      "Sheet_nguon",
+      "Data"
+     ],
+     [
+      "SHA256_nguon",
+      "h-src.xlsx"
+     ],
+     [
+      "Chinh_sach_khoa",
+      "NFC, bo khoang trang hai dau, khong phan biet hoa thuong; giu so 0 dau"
+     ],
+     [
+      "Cong_thuc_can_doi_soat",
+      0
+     ],
+     [
+      "action",
+      "filter"
+     ],
+     [
+      "source_rows",
+      "5"
+     ],
+     [
+      "filtered_rows",
+      "2"
+     ],
+     [
+      "criteria",
+      "> 8"
+     ]
+    ]
+   }
+  ],
+  "stats": {
+   "action": "filter",
+   "criteria": "> 8",
+   "filtered_rows": 2,
+   "source_rows": 5
+  }
+ },
+ {
+  "case": "filter-keyword",
+  "name": "Ket_qua_tok",
+  "sheets": [
+   {
+    "formats": [
+     {
+      "col": 5,
+      "format": "#,##0.00",
+      "row": 3
+     }
+    ],
+    "formulas": [],
+    "name": "Ket_qua_tok",
+    "rows": [
+     [
+      "STT",
+      "Mã hồ sơ",
+      "Họ tên",
+      "Lớp",
+      "Điểm",
+      "Học phí"
+     ],
+     [
+      1,
+      "00123",
+      "Nguyễn  An",
+      "A1",
+      8.5,
+      "500.000"
+     ],
+     [
+      2,
+      "00124",
+      "Trần Bình",
+      "A1",
+      6.0,
+      "750.000"
+     ],
+     [
+      3,
+      "00999",
+      "Lê Cúc",
+      "B2",
+      9.25,
+      "1.250.500"
+     ],
+     [
+      4,
+      "",
+      "Không Mã",
+      "B2",
+      4.0,
+      "100.000"
+     ],
+     [
+      5,
+      "00125",
+      "Phạm Dũng",
+      "A1",
+      8.0,
+      "200.000"
+     ]
+    ]
+   },
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "Kiem_tra_tok",
+    "rows": [
+     [
+      "Hang_muc",
+      "Ket_qua"
+     ],
+     [
+      "Thao_tac",
+      "filter"
+     ],
+     [
+      "Sheet_nguon",
+      "Data"
+     ],
+     [
+      "SHA256_nguon",
+      "h-src.xlsx"
+     ],
+     [
+      "Chinh_sach_khoa",
+      "NFC, bo khoang trang hai dau, khong phan biet hoa thuong; giu so 0 dau"
+     ],
+     [
+      "Cong_thuc_can_doi_soat",
+      0
+     ],
+     [
+      "action",
+      "filter"
+     ],
+     [
+      "source_rows",
+      "5"
+     ],
+     [
+      "filtered_rows",
+      "5"
+     ],
+     [
+      "criteria",
+      "a1, b2"
+     ]
+    ]
+   }
+  ],
+  "stats": {
+   "action": "filter",
+   "criteria": "a1, b2",
+   "filtered_rows": 5,
+   "source_rows": 5
+  }
+ },
+ {
+  "case": "filter-notempty",
+  "name": "Ket_qua_tok",
+  "sheets": [
+   {
+    "formats": [
+     {
+      "col": 5,
+      "format": "#,##0.00",
+      "row": 3
+     }
+    ],
+    "formulas": [],
+    "name": "Ket_qua_tok",
+    "rows": [
+     [
+      "STT",
+      "Mã hồ sơ",
+      "Họ tên",
+      "Lớp",
+      "Điểm",
+      "Học phí"
+     ],
+     [
+      1,
+      "00123",
+      "Nguyễn  An",
+      "A1",
+      8.5,
+      "500.000"
+     ],
+     [
+      2,
+      "00124",
+      "Trần Bình",
+      "A1",
+      6.0,
+      "750.000"
+     ],
+     [
+      3,
+      "00999",
+      "Lê Cúc",
+      "B2",
+      9.25,
+      "1.250.500"
+     ],
+     [
+      5,
+      "00125",
+      "Phạm Dũng",
+      "A1",
+      8.0,
+      "200.000"
+     ]
+    ]
+   },
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "Kiem_tra_tok",
+    "rows": [
+     [
+      "Hang_muc",
+      "Ket_qua"
+     ],
+     [
+      "Thao_tac",
+      "filter"
+     ],
+     [
+      "Sheet_nguon",
+      "Data"
+     ],
+     [
+      "SHA256_nguon",
+      "h-src.xlsx"
+     ],
+     [
+      "Chinh_sach_khoa",
+      "NFC, bo khoang trang hai dau, khong phan biet hoa thuong; giu so 0 dau"
+     ],
+     [
+      "Cong_thuc_can_doi_soat",
+      0
+     ],
+     [
+      "action",
+      "filter"
+     ],
+     [
+      "source_rows",
+      "5"
+     ],
+     [
+      "filtered_rows",
+      "4"
+     ],
+     [
+      "criteria",
+      "*"
+     ]
+    ]
+   }
+  ],
+  "stats": {
+   "action": "filter",
+   "criteria": "*",
+   "filtered_rows": 4,
+   "source_rows": 5
+  }
+ },
+ {
+  "case": "filter-selected",
+  "name": "Ket_qua_tok",
+  "sheets": [
+   {
+    "formats": [
+     {
+      "col": 2,
+      "format": "#,##0.00",
+      "row": 3
+     }
+    ],
+    "formulas": [],
+    "name": "Ket_qua_tok",
+    "rows": [
+     [
+      "Họ tên",
+      "Điểm"
+     ],
+     [
+      "Nguyễn  An",
+      8.5
+     ],
+     [
+      "Trần Bình",
+      6.0
+     ],
+     [
+      "Lê Cúc",
+      9.25
+     ],
+     [
+      "Phạm Dũng",
+      8.0
+     ]
+    ]
+   },
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "Kiem_tra_tok",
+    "rows": [
+     [
+      "Hang_muc",
+      "Ket_qua"
+     ],
+     [
+      "Thao_tac",
+      "filter"
+     ],
+     [
+      "Sheet_nguon",
+      "Data"
+     ],
+     [
+      "SHA256_nguon",
+      "h-src.xlsx"
+     ],
+     [
+      "Chinh_sach_khoa",
+      "NFC, bo khoang trang hai dau, khong phan biet hoa thuong; giu so 0 dau"
+     ],
+     [
+      "Cong_thuc_can_doi_soat",
+      0
+     ],
+     [
+      "action",
+      "filter"
+     ],
+     [
+      "source_rows",
+      "5"
+     ],
+     [
+      "filtered_rows",
+      "4"
+     ],
+     [
+      "criteria",
+      ">= 6"
+     ],
+     [
+      "selected_columns",
+      "2"
+     ]
+    ]
+   }
+  ],
+  "stats": {
+   "action": "filter",
+   "criteria": ">= 6",
+   "filtered_rows": 4,
+   "selected_columns": 2,
+   "source_rows": 5
+  }
+ },
+ {
+  "case": "filter-none",
+  "name": "Ket_qua_tok",
+  "sheets": [
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "Ket_qua_tok",
+    "rows": [
+     [
+      "STT",
+      "Mã hồ sơ",
+      "Họ tên",
+      "Lớp",
+      "Điểm",
+      "Học phí"
+     ]
+    ]
+   },
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "Kiem_tra_tok",
+    "rows": [
+     [
+      "Hang_muc",
+      "Ket_qua"
+     ],
+     [
+      "Thao_tac",
+      "filter"
+     ],
+     [
+      "Sheet_nguon",
+      "Data"
+     ],
+     [
+      "SHA256_nguon",
+      "h-src.xlsx"
+     ],
+     [
+      "Chinh_sach_khoa",
+      "NFC, bo khoang trang hai dau, khong phan biet hoa thuong; giu so 0 dau"
+     ],
+     [
+      "Cong_thuc_can_doi_soat",
+      0
+     ],
+     [
+      "action",
+      "filter"
+     ],
+     [
+      "source_rows",
+      "5"
+     ],
+     [
+      "filtered_rows",
+      "0"
+     ],
+     [
+      "criteria",
+      "ZZZ"
+     ]
+    ]
+   }
+  ],
+  "stats": {
+   "action": "filter",
+   "criteria": "ZZZ",
+   "filtered_rows": 0,
+   "source_rows": 5
+  }
+ },
+ {
+  "case": "clean",
+  "name": "Ket_qua_tok",
+  "sheets": [
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "Ket_qua_tok",
+    "rows": [
+     [
+      "Tên",
+      "Số"
+     ],
+     [
+      "Nguyễn Văn A",
+      "1"
+     ],
+     [
+      "Bình thường",
+      "2"
+     ],
+     [
+      "",
+      "3"
+     ]
+    ]
+   },
+   {
+    "formats": [],
+    "formulas": [],
+    "name": "Kiem_tra_tok",
+    "rows": [
+     [
+      "Hang_muc",
+      "Ket_qua"
+     ],
+     [
+      "Thao_tac",
+      "clean"
+     ],
+     [
+      "Sheet_nguon",
+      "Data"
+     ],
+     [
+      "SHA256_nguon",
+      "h-c.xlsx"
+     ],
+     [
+      "Chinh_sach_khoa",
+      "NFC, bo khoang trang hai dau, khong phan biet hoa thuong; giu so 0 dau"
+     ],
+     [
+      "Cong_thuc_can_doi_soat",
+      0
+     ],
+     [
+      "action",
+      "clean"
+     ],
+     [
+      "source_rows",
+      "3"
+     ],
+     [
+      "changed_cells",
+      "2"
+     ]
+    ]
+   }
+  ],
+  "stats": {
+   "action": "clean",
+   "changed_cells": 2,
+   "source_rows": 3
+  }
+ }
+]

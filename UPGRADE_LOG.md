@@ -469,6 +469,117 @@ Việc còn dở, nói thẳng:
   - `start.cmd`: tổng quát hoá cách tìm pythonw (trước đây chỉ cứng C:\Python314, máy khác sẽ rơi xuống python console hiện cửa sổ đen); giữ đường dẫn máy hiện tại ở ưu tiên đầu, thêm where pythonw và đường cài theo user, cuối cùng mới fallback python console.
   - Kiểm chứng VM: app.py không đổi code; harness GUI Xvfb chạy lại trọn luồng verify đạt sau khi đổi launcher. CHƯA kiểm chứng trên Windows: cần Kite chạy Tao-Shortcut.bat 1 lần và xác nhận shortcut + icon hiện đúng (script .bat/PowerShell không chạy được trên VM Linux).
 
+### Vá điểm giòn CI Windows + bổ sung test mới vào workflow (2026-11-26)
+- Sau khi Kite push v0.6.0 lên main (ddd0a64), GitHub Actions báo job windows-latest fail sau 22 giây trong khi ubuntu-latest pass. Rà tĩnh workflow + 2 file test Windows-only trên main (chưa có log nên chưa chốt thủ phạm) thấy 2 điểm giòn thật:
+  - `ai_client.save_config()` ghi `CONFIG_FILE` bằng `write_text` mà không tạo thư mục cha — trên máy sạch, đường dẫn vào `.work/` (bị gitignore nên không có trong checkout) sẽ gãy `FileNotFoundError`. Đã thêm `CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)` trước khi ghi.
+  - `test_security_privacy.py` §18 tạo thư mục giả bằng `mkdir(exist_ok=True)` không có `parents=True` — cùng một phụ thuộc vào `.work/` tồn tại sẵn. Đã sửa thành `parents=True`.
+  - Workflow `.github/workflows/tests.yml` chưa chạy 3 file test mới (usage_stats, avg, verify) nên CI không gác code v0.5/v0.6 — đã bổ sung cả 3 vào danh sách (17 → 20 file).
+- Kiểm chứng VM: xoá hẳn `.work/` rồi chạy test_security_privacy (38/38) và test_router (7/7) đạt; kiểm tra trực tiếp save_config ghi được vào thư mục cha chưa tồn tại và đọc lại đúng; 3 test mới đạt (17/6/20); toàn suite Linux 29/29.
+- Lưu ý: đây là vá điểm giòn đã thấy, chưa phải kết luận nguyên nhân fail 22 giây — vẫn cần log run trên GitHub để xác nhận.
+
+## Vòng lặp tự chủ — Chu kỳ 1 (26/11/2026, CTO = ChatGPT review)
+- CTO xếp hạng nguyên nhân CI Windows fail: (1) test phụ thuộc filesystem/.work, (2) Python 3.12 vs 3.14, (3) Git Bash vs PowerShell, (4) giả định Excel/config thật, (5) test lỗi độc lập/timeout. Kết luận: chưa đủ bằng chứng kết luận lỗi ở code v0.6.0; không tuyên bố CI xanh cho tới khi có log + lần chạy PASS trên cùng commit.
+- P0 triển khai: test_cleanroom_config.py 6/6 (get_config không file -> defaults; save_config tự tạo thư mục cha kể cả đường có khóa mô phỏng DPAPI; đường từ chối DPAPI hỏng không ghi gì; cleanup bỏ qua .work chưa tồn tại). Đưa vào CI (21 file). Toàn suite Linux 30/30.
+- Backlog CTO đã duyệt, thứ tự: P0 (xong phần Linux) -> P1 timing độ trễ 4 phút (chờ log Windows) -> P4 rà except nuốt lỗi -> P2 tách _lookup_plan -> P3 tách prepare_sheets.
+
+## Vòng lặp tự chủ — Chu kỳ 2 (26/11/2026): P4 rà except nuốt lỗi
+- Rà toàn bộ 13 điểm `except Exception` trong app.py + ai_client.py: 12 điểm ĐÚNG THIẾT KẾ, giữ nguyên — fallback có chủ đích (openpyxl fast-path lỗi -> None để bridge xử lý; DPAPI unprotect lỗi -> '' hướng an toàn; protect lỗi -> plaintext nhưng save_config VD-11 chặn ghi), ghi nhận rồi raise tiếp (execute wrapper ghi usage 'failed'; publish rollback file đã xuất), lỗi được gom vào thông báo người dùng (vòng ứng viên cloud, test_connection), guard mỹ quan (đóng workbook, callback tiến độ, modal ready raise lại).
+- 1 điểm nuốt lỗi thật: nhánh dự phòng Ollama trong request_plan nuốt mất lý do lỗi; khi cloud + Ollama + heuristic cùng hỏng, thông báo cuối chỉ liệt kê lỗi cloud. ĐÃ SỬA: append lỗi Ollama đã sanitize vào danh sách errors, hành vi failover giữ nguyên.
+- Test hồi quy: test_router mục 8 (mọi động cơ cùng hỏng + heuristic None -> RuntimeError phải chứa lý do Ollama). Router 8/8, suite Linux 30/30.
+
+## Vòng lặp tự chủ — Chu kỳ 3 (26/11/2026): P2 tách _lookup_plan
+- _lookup_plan 202 dòng -> _lookup_plan 63 dòng (cổng ý định + clarify + loại trừ + dự phòng target_val + dựng kết quả) + 3 helper: _lookup_dest_column (2a, cột đích), _lookup_value_column (2b, cột giá trị), _lookup_shared_key (2c, chuỗi phân giải khóa: nêu đích danh -> ID-like -> khớp tên -> đồng nghĩa -> cột đầu). Code di chuyển nguyên văn, không đổi logic.
+- Kiểm chứng giữ nguyên hành vi: harness ca vàng 40 ca (27 lookup, 3 clarify, 3 filter, 2 verify, 1 summary, 1 clean, 3 None) chạy qua infer_smart_plan trước/sau — JSON IDENTICAL; suite Linux 30/30.
+
+## Vòng lặp tự chủ — Chu kỳ 4 (26/11/2026): P3 tách prepare_sheets
+- prepare_sheets 177 dòng -> 46 dòng điều phối + _prepare_summary (gộp nhóm + bảng phụ + công thức COUNT/SUM|AVERAGE kèm kỳ vọng độc lập), _prepare_filter (khớp tiêu chí số/khác-rỗng/từ khóa + chiếu cột chọn), _prepare_clean (khử ký tự ẩn + NFC tại chỗ), _collect_formats (mang định dạng số của ô nguồn sang kết quả). Nhánh lookup vốn đã tách (_prepare_lookup). Giao thức bridge và cấu trúc sheets giữ nguyên.
+- Kiểm chứng: harness ca vàng prepare 11 ca (lookup clean/legacy, summary sum/avg + lenient + bỏ dòng tổng, filter số/từ khóa/khác-rỗng/chọn cột/rỗng, clean ký tự ẩn) trước/sau — JSON IDENTICAL; suite Linux 30/30.
+- Backlog CTO duyệt: P0, P4, P2, P3 ĐÃ XONG phần làm được từ Linux. Còn P1 (gốc rễ trễ ~4 phút) — cần một lượt chạy test_real_like_plans trên Windows kèm log [TIMING]; và kết luận CI — cần push + log run.
+
+## Vòng lặp tự chủ — Chu kỳ 5 (26/11/2026): CTO review + mutation + fuzz + contract + NEXT
+- CTO review chu kỳ 1-4: DUYỆT cả 4 ở mức bằng chứng Linux (P2/P3 "đạt có điều kiện" — ca vàng chưa phủ nhánh lỗi/biên); tách bạch "code complete" vs "release evidence complete"; giữ P1 (timing Windows) và CI cuối là nợ bằng chứng của chủ sản phẩm, không chặn developer.
+- Mutation (tiêu chí CTO: có danh sách + lý do, mutation sống sót phải giải thích): 5 đột biến hành vi trên helper vừa tách — (1) explicit_key max->min theo độ dài (chọn khóa đích danh), (2) expected COUNT +1 (đối soát summary), (3) bỏ cụm "lấy {cột}" (nhận diện cột giá trị), (4) filter > thành >= (biên so sánh), (5) clean bỏ .strip() (chuẩn hoá). Đợt 1: 3/5 bị bắt; 2 con sống sót do ca vàng THIẾU ca (chưa có cặp cột "Mã"/"Mã hàng"; chưa có giá trị đúng biên 8.0) — đã bổ sung ca (lookup 40->42 ca, prepare thêm dòng Điểm=8.0), KHÔNG sửa production code để né điểm. Đợt 2: 5/5 bị bắt.
+- Fuzz (seed cố định 20261126, tái lập được): 3.000 vòng prompt/cột/dữ liệu ngẫu nhiên (cột trùng/rỗng/dài/Unicode/gần giống; dữ liệu None/chuỗi rỗng/kiểu hỗn hợp) qua infer_smart_plan + prepare_sheets: 1.252 plan actionable, 339 ValueError đúng thiết kế, 0 crash ngoài dự kiến, 0 plan sai schema.
+- Contract tests (việc CTO bổ sung): test_helper_contracts.py 20/20 — mỗi helper trong 7 helper vừa tách có ca thành công/thiếu đầu vào/biên/lỗi (khóa rỗng -> None, khóa trống không phải dòng tổng -> ValueError, biên > 8 loại 8.0, >= 8 giữ 8.0, formats chỉ mang format khác General...). Đưa vào CI: 22 file. Suite Linux 31/31.
+- NEXT.md viết lại toàn bộ về trạng thái hậu v0.6.0 (bản cũ kẹt ở cycle-10/v0.4.0); harness ca vàng + fuzz chuyển vào thư mục qa/ trong repo để tái lập được.
+
+## Vòng lặp tự chủ — Chu kỳ 6 (26/11/2026): tái lập QA harness
+- CTO nghiệm thu chu kỳ 5 ĐẠT 4/4; chu kỳ 6 chỉ duyệt 1 việc: kiểm chứng tính tái lập của QA harness. Các hướng refactor/fuzz/test thêm đều bị CTO bác vì không còn căn cứ (tránh backlog giả).
+- Đã thêm qa/README.md (lệnh chạy + kết quả kỳ vọng + seed). Kiểm chứng từ bản sao sạch của repo (git clone mới, không .work, không config thật): lookup golden identical, prepare golden identical, fuzz cho đúng số chu kỳ 5 (3000 vòng / 1252 actionable / 339 ValueError thiết kế / 0 findings) nhờ seed cố định, contract 20/20, clean-room 6/6. ĐẠT toàn bộ tiêu chí CTO. Sau chu kỳ này CTO tuyên bố trạng thái Engineering Hold – Pending Windows Evidence: không mở thêm chu kỳ refactor/test khi chưa có lỗi hoặc yêu cầu mới; hai bằng chứng còn thiếu là log [TIMING] Windows (P1) và workflow PASS trên SHA cuối.
+
+## Phase Batch Verify (26/11/2026) — Kiểm chứng đối chiếu chạy hàng loạt, v0.7.0
+- Chủ sản phẩm mở phase tính năng mới; CTO duyệt có điều kiện (tái dùng pipeline execute(), file đối chiếu inspect 1 lần, lỗi cô lập từng file, báo cáo tổng kiểm toán được, không tự ý ánh xạ cột mơ hồ).
+- Triển khai: execute_batch nhận action 'verify' (file đối chiếu inspect một lần như lookup; mỗi file vẫn qua preview_plan + token riêng trong vòng lặp batch như 4 thao tác còn lại — mạnh hơn mô hình "preview file mẫu" trong spec); báo cáo verify của execute() bổ sung khóa 'stats' để batch đọc thống nhất; summary_report thêm 'verify_totals' (files_processed/succeeded/failed, rows_matched/mismatched, missing_reference, duplicate_keys, empty_keys, cells_mismatch — cộng từ chi tiết từng file, các nhóm không loại trừ lẫn nhau) + reference_file/verify_key/verify_ref_key/verify_compared_columns. GUI: bỏ chặn verify trong start_batch_run, nhãn hộp thoại batch dùng tên thao tác tiếng Việt (Kiểm chứng đối chiếu). Cột so phải phân giải về cùng một tên ở cả hai file (validate_plan sẵn có) — file nào không phân giải được thì thất bại riêng, không tự chọn cột khác.
+- Kiểm chứng Linux: test_batch_verify.py 13/13 (cô lập lỗi A-hỏng→vẫn chạy tiếp, khớp/lệch/thiếu/trùng/trống đúng số, tổng khớp chi tiết, hash trước/sau của mọi file nguồn + file đối chiếu không đổi, usage batch=True, plan hoa/thường vẫn ánh xạ, thiếu file đối chiếu bị chặn từ đầu); đưa vào CI (23 file); suite Linux 32/32. CHƯA KIỂM CHỨNG: hiển thị GUI batch verify trên Windows.
+- Phiên bản 0.6.0 -> 0.7.0 (tiêu đề cửa sổ, sidebar, trang cài đặt, README).
+
+## R1 — Batch Verify qua Rust sidecar (26/11/2026, nhánh rust-migration)
+- CTO đóng R0 (ACCEPTED, 4 khác biệt tương thích được chấp nhận) và duyệt R1 có điều kiện: feature flag mặc định OFF; Python giữ toàn quyền preview/approval/usage; fallback CHỈ khi binary thiếu trước khi chạy; mọi lỗi sau khi đã gọi engine (exit != 0, timeout, JSON sai, request_id lệch, summary mâu thuẫn) đều là thất bại "chưa xác định" — không chạy lại Python, không ghi đè báo cáo.
+- Triển khai: app.py thêm _rust_verify_report/_validate_rust_summary/_rust_verify_eligible (chỉ CSV + header 1) gọi excel-core sau bước kiểm tra approval token trong _execute_impl; request gắn SHA-256 của file nguồn/đối chiếu (snapshot hash) và Rust kiểm tra lại bằng sha2 (=0.10.9) trước khi đọc — đóng cửa sổ file bị thay giữa preview và thực thi; response được Python kiểm schema + tính nhất quán với snapshot trước khi chấp nhận. Báo cáo giữ nguyên hình dạng, thêm verify_engine ('rust'/'python-fallback'; vắng mặt khi flag OFF như cũ); execute_batch ghi engine theo từng file. Cờ bật: config 'rust_verify_engine' (mặc định false), đường dẫn binary ghi đè bằng config 'rust_core_path'.
+- Kiểm chứng Linux: test_rust_engine.py 13/13 (OFF không đổi hành vi; ON cho CSV byte-identical với bản Python từng file; binary thiếu → fallback đúng 1 lần; exit 1/timeout/rác/request_id sai/summary mâu thuẫn → thất bại không fallback; token sai bị chặn trước khi gọi Rust; hash sai → Rust từ chối 'source_changed'; usage batch=True). CI thêm test này (24 file; trên runner chưa build Rust thì các ca ON tự skip). CHƯA KIỂM CHỨNG: build + chạy excel-core trên Windows.
+
+## R2 — Port infer_smart_plan sang Rust (26/11/2026, nhánh rust-migration)
+- CTO đóng R1 và duyệt R2: port tương đương (không viết lại heuristic), Python giữ làm đối chứng + fallback, không đổi schema/approval, không đưa Rust thành mặc định trước bằng chứng Windows.
+- Triển khai: module rust-core/src/plan.rs (~1.400 dòng) port toàn bộ infer_smart_plan và các helper (strip_accents/clean_col_key, 14 nhóm đồng nghĩa, fuzzy_match_column gồm cả SequenceMatcher của difflib viết lại, extract_requested_columns, và 6 họ heuristic QA/verify/lookup/summary/clean/filter); các regex của Python được thay bằng bộ máy mẫu viết tay (crate regex không nằm trong bộ đã duyệt). Bài học tương đương chính: ngữ nghĩa "truthiness" của Python — chuỗi rỗng là falsy — chi phối nhiều cổng quyết định (cặp khóa có cột '' bị loại để đường ID-key chạy, exclude set bỏ qua giá trị rỗng, target_val='' được coi như chưa có); fuzz bắt được và đã sửa triệt để.
+- Kiểm chứng: harness rust-core/plan_equivalence.py đạt 3072/3072 (42 ca vàng lookup + 3000 ca fuzz sinh cùng seed 20261126 với qa/fuzz_plans.py + 30 ca biên có chủ đích: cột rỗng/khoảng trắng, prompt NFD, key=None khi không có cột, tên cột có ngoặc, lớp/khách hàng/phòng ban). Tích hợp: ai_client.infer_smart_plan định tuyến qua sidecar khi config 'rust_plan_engine' bật (mặc định OFF); vì infer là hàm thuần không side-effect, MỌI sự cố sidecar đều fallback Python an toàn (khác R1 verify là tác vụ ghi file). test_plan_engine.py 8/8; CI 25 file. Khác biệt đã khai báo: strip_accents xấp xỉ bảng Mn bằng các khối combining chính (tiếng Việt chỉ dùng U+0300–U+036F, phủ đủ); autojunk của difflib không kích hoạt ở độ dài tên cột. CHƯA KIỂM CHỨNG: Windows.
+
+## R3 — Validation & Architecture Review (26/11/2026, nhánh rust-migration)
+- CTO đóng R2 (ACCEPTED) và KHÔNG duyệt port tiếp prepare_sheets/execute engine; R3 được duyệt lại thành: validation đa nền tảng + benchmark + đánh giá kiến trúc, không viết thêm Rust production.
+- Benchmark (rust-core/benchmark.py, Linux): verify 2.000 dòng Python 52,4 ms vs Rust end-to-end 25,4 ms; 20.000 dòng 526,4 vs 266,2 ms (Rust nhanh ~2× dù phải tự đọc/parse CSV trong cửa sổ đo, còn số Python là run_verify trên snapshot đã nạp); chi phí spawn+protocol 1,52 ms/lần; infer 42 ca vàng: Python in-process 1,03 ms/ca vs Rust subprocess 2,15 ms/ca — infer qua sidecar chậm hơn, bật flag không vì tốc độ (sẽ cần kiến trúc sidecar thường trú nếu muốn nhanh, là quyết định mới).
+- Đánh giá prepare_sheets: KHÔNG port — đo 268,6 ms cho lookup 20.000 dòng, nằm trong biên tin cậy approval (tiêu thụ kế hoạch đã duyệt, sinh payload công thức để bridge ghi qua Excel COM — chi phí COM trên Windows lấn át phần chuẩn bị), port không có lợi ích đo được. Chi tiết: rust-core/R3_REVIEW.md.
+- Gói kiểm chứng Windows cho chủ sản phẩm: windows-validate.bat (7 bước: cargo build/test, equivalence 62, plan_equivalence 3072, test_rust_engine, test_plan_engine, test_batch_verify) + mục R3 trong NEXT.md. CHƯA KIỂM CHỨNG trên Windows — đây là bằng chứng P0/P1 CTO yêu cầu trước khi cân nhắc bật Rust mặc định.
+
+## R3 đóng + hoàn thiện gói Windows (26/11/2026)
+- CTO verdict: R3 Linux ACCEPTED — ĐÓNG; R0/R1/R2 giữ Closed; không mở R4, không port thêm production code; trạng thái chính thức: Linux development complete, Release Validation – Pending Windows Evidence. CTO rà lại và kết luận không còn backlog Linux đủ giá trị.
+- Theo điều kiện bằng chứng của CTO, windows-validate.bat được nâng cấp: tự ghi toàn bộ output vào windows-validation.log, đầu log có commit SHA + phiên bản cargo/rustc/python, cuối log có exit code — chủ sản phẩm chỉ cần chạy 1 lần và giữ file log.
+
+## v0.7.1 — Vá bug delimiter CRLF (R4.1, 27/11/2026) [cherry-pick từ muse-upgrade]
+- Bug tìm bằng differential fuzz (qa/diff_fuzz.py, seed 20261127, 300 ca: 13 ca lệch cùng một lớp): file CSV ";" với line ending CRLF (Excel trên Windows xuất ra) chứa nhiều dấu phẩy trong ô (số thập phân kiểu Việt 1.234,56) làm csv.Sniffer thất bại trên mẫu thô → load_csv rơi về dialect phẩy → từ chối file hợp lệ là "ragged". Vá: chỉ chuẩn hoá line ending trong MẪU sniff; test_csv_delimiter.py 11/11; chi tiết ở mục v0.7.1 trên nhánh muse-upgrade.
+
+## R4.1 hoàn tất phía Linux (27/11/2026, nhánh rust-migration)
+- Vá delimiter đã cherry-pick từ muse-upgrade (v0.7.1). Harness fuzz vi sai trở thành công cụ QA đứng tại qa/diff_fuzz.py: seed/cases qua CLI, khi lệch sẽ lưu fixture tái hiện + bản ghi JSON (hash, delimiter, loại lệch) vào qa/diff_fuzz_failures/, exit 1 khi có lệch, tự skip khi chưa build binary Rust.
+- Bằng chứng sau vá: diff_fuzz 300 ca seed 20261127 → 0 lệch (trước vá 13; agree 201 → 214, both-error 86 giữ nguyên); equivalence 62/62; plan_equivalence 3072/3072; test_csv_delimiter 11/11; suite nhánh 35/35; CI 26 file.
+- windows-validate.bat nâng lên 9 bước (thêm test_csv_delimiter + diff_fuzz) để cổng Windows của CTO kiểm đúng fixture CRLF này trên Windows. CHƯA KIỂM CHỨNG trên Windows.
+- Bài học quy trình: commit đầu trên muse-upgrade vô tình gom cả rust-core/target/ (279 file build) do git add -A vì .gitignore của nhánh đó thiếu rule — đã amend sạch (6 file) và bổ sung rule rust-core/target/ vào .gitignore.
+
+## R4.2 — Parser coverage expansion (27/11/2026, nhánh rust-migration)
+- Corpus phân loại qa/diff_fuzz_matrix.py: 146 fixture byte-level (V/I/D/F). Kết quả Linux: 144 PASS, 1 RECORDED (byte 0x81 — hai engine khớp nhau), 1 FINDING.
+- FINDING F1: ký tự sau dấu nháy đóng ("An"xyz) — đường app của Python parse thành 'Anxyz' vì csv.Sniffer nhận diện doublequote=False cho mẫu dạng này; Rust (giả định doublequote=True) từ chối malformed_csv. Gốc rễ: protocol sidecar không mang dialect nên Rust phải đoán các trục quote mà Python đã sniff được. Đề xuất chờ CTO duyệt: truyền dialect đã sniff trong request verify_csv (tương thích ngược qua params tuỳ chọn), Rust parse đúng dialect đứng sau preview của người dùng. Chưa sửa — đúng kỷ luật "fixture + nguyên nhân trước, sửa sau".
+- Byte sweep 0x80–0xFF: 128/128 khớp — khác biệt decode chain (R0 divergence #1) không xuất hiện với byte đơn; góc lý thuyết còn lại là chuỗi combining đa byte của cp1258.
+- Phân loại tự sửa: UTF-16LE không BOM là VALID (codec 'utf-16' mặc định LE, Rust mô phỏng khớp); UTF-16BE không BOM bị cả hai từ chối.
+
+## F1 — Dialect propagation (27/11/2026, nhánh rust-migration; CTO duyệt, changeset riêng)
+- Vấn đề (từ R4.2): sidecar tự đoán các trục quote mà Python đã sniff — file preview chấp nhận ("An"xyz → 'Anxyz' vì Sniffer nhận diện doublequote=False) có thể bị Rust từ chối lúc thực thi, phá vỡ nhất quán preview → execution.
+- Python: load_csv tách _load_csv_full trả thêm dialect; inspect_file lưu dialect lên snapshot CSV qua _dialect_for (chạy cùng cửa sổ kiểm hash trước/sau; load_csv vẫn là seam tải duy nhất — hồi quy L-06 của test_safety_limits từng bắt được bản nháp đầu bỏ qua seam này, đã sửa cấu trúc và giữ nguyên test). _rust_verify_report gửi source_dialect/reference_dialect (params tuỳ chọn, protocol vẫn v1).
+- Rust: parse_csv tham số hoá theo Dialect (delimiter, quotechar, quoting, doublequote với state AfterQuoteLoose mô phỏng đúng CPython khi doublequote=False, skipinitialspace); escapechar khác rỗng và QUOTE_NONNUMERIC bị từ chối bằng unsupported_dialect thay vì parse sai lặng lẽ. Không có dialect → hành vi cũ nguyên vẹn.
+- Bằng chứng: test_dialect_propagation.py 9/9 (gồm đường app đầy đủ: file F1 chạy qua Rust cho báo cáo byte-identical với Python; request tiền-F1 vẫn xử lý như cũ); matrix 146 ca 0 finding; diff_fuzz 0/300; R0 62/62 (không dialect — tương thích ngược); plan 3072/3072; suite 36/36; CI 27 file. windows-validate.bat lên 10 bước.
+
+## R4.3 — Sidecar lifecycle soak (27/11/2026, nhánh rust-migration)
+- qa/sidecar_soak.py: 1.000 lần gọi verify_csv liên tiếp (fixture 200 dòng): 0 lỗi, tổng 3,8 s; p50 theo nhóm 100 dao động 3,4–3,7 ms không có xu hướng suy giảm; p95 ~5 ms, p99 thỉnh thoảng ~10 ms; cold start 4,0 ms ≈ warm (binary nhỏ, page cache).
+- Vệ sinh vòng đời 8/8: không tiến trình con tồn dư, không zombie, FD ổn định (4→4), RSS tiến trình gọi +264 KB, peak RSS của sidecar ~14 MB; kill -9 giữa request → không sót tiến trình; tiến trình cha chết → sidecar tự thoát theo EOF của stdin, không lingering.
+
+## R4.3 — Sidecar lifecycle (27/11/2026, nhánh rust-migration)
+- Soak qa/sidecar_soak.py (chạy lại kèm bổ sung baseline/peak/end theo yêu cầu CTO): 1.000/1.000 call thành công, tổng ~3,9 s (fixture 200 dòng); cold start 4,4 ms; warm p50 3,5 ms / p95 5,7 / p99 8,8; p50 từng nhóm 100: 3,3–3,5 ms — không drift, không tích lũy tài nguyên. FD tiến trình gọi: baseline 4 / peak 4 / end 4; RSS: 14.056 → peak 14.312 → end 14.304 KB; peak RSS của sidecar ~14 MB. Không child tồn dư, không zombie; kill -9 giữa request sạch; cha chết → sidecar thoát theo EOF stdin.
+- Failure injection tầng app — test_sidecar_recovery.py 4/4: engine treo → file fail trong timeout (không treo parent, không báo cáo, không fallback chạy lần hai); không orphan sau timeout; engine crash (abort + stdout rác) → file fail, không biến thành thành công; lần chạy TIẾP THEO với engine khỏe → thành công đúng hoàn toàn (kiến trúc stateless per-call nên recovery là tiến trình con mới sạch). Retry policy không đổi.
+- Suite nhánh 37/37; CI 28 file; windows-validate.bat 11 bước.
+
+## R4.4 — Benchmark đồng điều kiện 2 tầng (27/11/2026, nhánh rust-migration)
+- Harness rust-core/benchmark_r44.py + raw data bench_r44_raw.json + bản tóm tắt R44_BENCHMARK.md. Fixture seed 42 (~10% ô lệch), warm-up 5, 100 warm runs/cấu hình, equivalence gate (summary + bytes báo cáo) pass trước khi đo.
+- Tầng Core: Rust nhanh hơn Python ≈2,6–2,7× ở cả hai cỡ (2k: 24,8 vs 67,0 ms; 20k: 267,9 vs 692,8 ms, p50). Spawn+IPC chỉ 1,56 ms — không đáng kể.
+- Tầng End-to-end (execute_batch): 20k dòng — Python 2.622 ms vs Rust 2.168 ms (tiết kiệm ~454 ms ≈ 17%); 2k dòng — 292 vs 222 ms (~24%). Delta E2E khớp delta Core: Rust tiết kiệm đúng phần engine, không hơn.
+- Phát hiện trung thực: cả hai đường đều gánh ~1,7 s (20k) chi phí orchestration Python dùng chung (inspect lại, validate, preview tính lại verify, hash, serialize JSON) — lớn hơn cả thời gian verify của từng engine. Bottleneck thật của pipeline là orchestration, không phải engine; ghi nhận là quan sát, chưa mở backlog.
+
+## R4.5 — Dependency audit + residual risk register (27/11/2026, nhánh rust-migration)
+- Tài liệu rust-core/R45_AUDIT.md. Inventory: 4 dependency trực tiếp (đều pin "=" và đều đang dùng thật), 19 bắc cầu, tổng 23 package trong Cargo.lock; không trùng phiên bản, không dev-dependency, không dependency thừa.
+- Security: quét RustSec advisory-db — 2 advisory chạm package trong cây nhưng CẢ HAI đều không áp dụng sau khi đối chiếu version range (generic-array RUSTSEC-2020-0146: bản 0.14.7 đã patched; sha2 RUSTSEC-2021-0100: chỉ dính 0.9.7, bản khóa là 0.10.9). Lỗ hổng áp dụng được: 0.
+- License: toàn permissive (MIT/Apache-2.0 là chính; Unicode-3.0 cho bảng dữ liệu ở 2 crate) — không copyleft. Supply chain: 100% crates.io registry + checksum; cargo build/test --locked PASS và Cargo.lock không đổi byte nào sau build.
+- Bảo trì: serde/serde_json/unicode-normalization/tinyvec/syn đang ở bản mới nhất; sha2 0.10.9 là bản cuối của dòng 0.10 (dòng 0.11 đã có — di cư là quyết định riêng kèm kiểm chứng tương đương, không phải việc audit). Không thay đổi dependency nào.
+- Residual risk register 10 mục trong R45_AUDIT.md (gồm cả 2 mục mở tiền-Rust: P1 delay ~4 phút và CI windows-latest fail 22 giây chưa đọc log).
+
+---
+
+## Nhánh cục bộ Windows — Chu kỳ 11 (2026-11-26, `rust-app/`)
+
 ### Chu kỳ 11 — khởi động port Rust 1:1 (2026-11-26)
 - Chủ sản phẩm yêu cầu viết lại bằng Rust, giữ nguyên nguyên tắc và feature 1:1; đồng ý cài Rust toolchain và crates tối thiểu.
 - Đọc lại PROMPT_COMPANY/NEXT/ROADMAP và kiểm tra `STOP.txt`: đang ở `muse-upgrade`, không có STOP.txt. Giữ ứng dụng Python nguyên vẹn làm oracle, chưa chuyển launcher, không push.

@@ -141,7 +141,7 @@ def run_tests():
 
     # 18. Stale work directories garbage collection
     fake_stale = app.WORK / 'inspect-stale-test'
-    fake_stale.mkdir(exist_ok=True)
+    fake_stale.mkdir(parents=True, exist_ok=True)
     check('Fake stale dir exists before cleanup', fake_stale.exists())
     app.cleanup_stale_work_dirs(max_age_seconds=0)
     check('Fake stale dir cleaned up', not fake_stale.exists())

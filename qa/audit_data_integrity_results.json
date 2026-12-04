@@ -1,0 +1,110 @@
+[
+  {
+    "surface": "P1 integrity",
+    "probe": "inspect_file leaves CSV byte-identical",
+    "verdict": "PASS",
+    "evidence": "hash stable: True"
+  },
+  {
+    "surface": "P1 integrity",
+    "probe": "prepare_sheets (lookup) leaves sources byte-identical",
+    "verdict": "PASS",
+    "evidence": "hash stable: True"
+  },
+  {
+    "surface": "P1 integrity",
+    "probe": "run_verify leaves sources byte-identical",
+    "verdict": "PASS",
+    "evidence": "hash stable: True"
+  },
+  {
+    "surface": "P1 integrity",
+    "probe": "inspect_file default mode for XLSX",
+    "verdict": "INCONCLUSIVE",
+    "evidence": "default XLSX snapshot goes through the Excel COM bridge (Windows-only) by design; the pure-Python fast reader is used only in lenient mode"
+  },
+  {
+    "surface": "P1 integrity",
+    "probe": "inspect_file (lenient fast path) leaves XLSX byte-identical",
+    "verdict": "PASS",
+    "evidence": "hash stable: True"
+  },
+  {
+    "surface": "P2 formula",
+    "probe": "xlsx formula cell without cached value (lenient fast path, data_only)",
+    "verdict": "PASS",
+    "evidence": "inspect returns None for =SUM(C3:C4) (no crash, no fabricated number)"
+  },
+  {
+    "surface": "P2 formula",
+    "probe": "xlsx formula cell through the default inspect path",
+    "verdict": "INCONCLUSIVE",
+    "evidence": "default path reads formulas through Excel COM (cached values + format codes); Windows-only"
+  },
+  {
+    "surface": "P2 formula",
+    "probe": "formula-shaped strings from CSV reach the sheet payload verbatim",
+    "verdict": "INCONCLUSIVE",
+    "evidence": "clean payload carries ['=1+1', '@SUM', '+2+2', '-3+3'] verbatim; whether they become live Excel formulas depends on the Windows bridge write mode — priority check for the Windows round (formula injection surface)"
+  },
+  {
+    "surface": "P3 headers",
+    "probe": "header cell with surrounding spaces",
+    "verdict": "PASS",
+    "evidence": "headers=['Mã', 'Điểm', 'Tên'] (padded header cell)"
+  },
+  {
+    "surface": "P3 headers",
+    "probe": "NFD (decomposed) header",
+    "verdict": "PASS",
+    "evidence": "headers=['Mã', 'Điểm', 'Tên'] (NFD-encoded Vietnamese header vs NFC plan keys); an NFC plan key fuzzy-resolves to the stored NFD header and validate passes"
+  },
+  {
+    "surface": "P3 headers",
+    "probe": "headers duplicate only after trim",
+    "verdict": "PASS",
+    "evidence": "rejected cleanly: Sheet CSV, dòng tiêu đề 1.\nTên cột trùng: “Điểm” tại B1, C1\nChọn dòng chứa tên c (duplicate after trimming)"
+  },
+  {
+    "surface": "P3 headers",
+    "probe": "empty header cell",
+    "verdict": "PASS",
+    "evidence": "rejected cleanly: Sheet CSV, dòng tiêu đề 1.\nÔ tiêu đề trống: B1\nChọn dòng chứa tên cột thực tế ở  (empty header cell)"
+  },
+  {
+    "surface": "P4 types",
+    "probe": "xlsx date / error / percent cells through inspect (lenient)",
+    "verdict": "PASS",
+    "evidence": "inspect values: ['Điểm', '2026-01-15', '#DIV/0!', 0.5]"
+  },
+  {
+    "surface": "P5 sheets",
+    "probe": "multi-sheet workbook default sheet choice (lenient)",
+    "verdict": "PASS",
+    "evidence": "sheets=['Phụ lục', 'Dữ liệu chính', 'Ẩn'] chosen='Phụ lục' headers=['X', 'Y']"
+  },
+  {
+    "surface": "P6 lifecycle",
+    "probe": "workbook with Excel owner file (~$) present",
+    "verdict": "PASS",
+    "evidence": "clean ValueError: Tệp đang được mở trong Excel. Hãy đóng tệp rồi thử lại."
+  },
+  {
+    "surface": "P6 lifecycle",
+    "probe": "missing file",
+    "verdict": "PASS",
+    "evidence": "FileNotFoundError: [Errno 2] No such file or directory: '/tmp/tmpt8z8mfeq/missi"
+  },
+  {
+    "surface": "P7 scale",
+    "probe": "inspect 100k-row CSV (over the app limit)",
+    "verdict": "PASS",
+    "evidence": "clean designed rejection: CSV vượt giới hạn 20000 dòng dữ liệu / 60 cột / 400000 ô."
+  },
+  {
+    "surface": "P7 scale",
+    "probe": "inspect 20k-row CSV (at the app limit)",
+    "verdict": "PASS",
+    "evidence": "85 ms, peak RSS ~81 MB, rows=20001"
+  }
+]

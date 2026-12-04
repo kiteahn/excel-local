@@ -51,6 +51,36 @@ def run():
     out = ai_client.sanitize_plan({'action': 'clean', 'key': 'Họ tên'}, ['Họ tên'], [])
     ok('S-08 cac truong bat buoc duoc dien mac dinh', all(k in out for k in ('action', 'key', 'value', 'ref_key', 'ref_value', 'message')))
 
+    print('--- F-SAN-01: wrong-typed fields from untrusted model output ---')
+    SRC = ['Mã', 'Tên', 'Điểm', 'Ngày']
+    REF = ['Mã', 'Tên', 'Điểm']
+    out = ai_client.sanitize_plan({'action': 'clean', 'key': 123}, SRC, REF)
+    ok('S-09 key int duoc chuan hoa ve chuoi rong, khong ro AttributeError', out['key'] == '')
+    out = ai_client.sanitize_plan({'action': 'clean', 'key': ['Mã']}, SRC, REF)
+    ok('S-10 key list duoc chuan hoa ve chuoi rong', out['key'] == '')
+    out = ai_client.sanitize_plan({'action': 'clean', 'key': {'x': 1}}, SRC, REF)
+    ok('S-11 key dict duoc chuan hoa ve chuoi rong', out['key'] == '')
+    out = ai_client.sanitize_plan({'action': 'summary', 'key': 'Tên', 'value': ['Điểm'], 'agg': 'sum'}, SRC, REF)
+    ok('S-12 value list cua summary duoc chuan hoa ve chuoi rong', out['value'] == '')
+    out = ai_client.sanitize_plan({'action': 'lookup', 'key': 'Mã', 'ref_key': ['Mã'], 'ref_value': 'Tên'}, SRC, REF)
+    ok('S-13 ref_key list duoc chuan hoa, ref_value chuoi van fuzzy match binh thuong',
+       out['ref_key'] == '' and out['ref_value'] == 'Tên')
+    out = ai_client.sanitize_plan({'action': 'clean', 'key': None, 'message': 5}, SRC, REF)
+    ok('S-14 key None va message int duoc chuan hoa ve chuoi rong', out['key'] == '' and out['message'] == '')
+    out = ai_client.sanitize_plan({'action': 'summary', 'key': 'Tên', 'value': 'Điểm', 'agg': 42}, SRC, REF)
+    ok('S-15 agg int khong crash, van theo quy tac sum mac dinh hien hanh', out['agg'] == 'sum')
+    out = ai_client.sanitize_plan({'action': 'filter', 'key': 'Điểm', 'value': '> 8', 'selected_columns': ['Điểm', 5, None]}, SRC, REF)
+    ok('S-16 F-SAN-02: selected_columns list duoc noi thanh chuoi (chi phan tu chuoi, bo 5/None)',
+       out['selected_columns'] == 'Điểm')
+    out = ai_client.sanitize_plan({'action': 'clean', 'key': 'Mã', 'selected_columns': None}, SRC, REF)
+    ok('S-19 F-SAN-02: selected_columns null chuan hoa thanh chuoi rong', out['selected_columns'] == '')
+    out = ai_client.sanitize_plan({'action': 'lookup', 'key': 'Mã', 'ref_key': 'Mã', 'ref_value': 'Tên', 'selected_columns': ['Tên', 'Điểm']}, SRC, REF)
+    ok('S-20 F-SAN-02: selected_columns list nhieu cot noi bang dau phay', out['selected_columns'] == 'Tên, Điểm')
+    out = ai_client.sanitize_plan({'action': 'verify', 'key': 'Mã', 'compare_columns': [1, 2]}, SRC, REF)
+    ok('S-17 compare_columns list giu nguyen, khong crash', out['compare_columns'] == [1, 2])
+    out = ai_client.sanitize_plan({'action': 'clean', 'key': 'Mã'}, SRC, REF)
+    ok('S-18 plan hop le toan chuoi giu nguyen hanh vi (key van nguyen)', out['key'] == 'Mã')
+
     print('--- Plan cache key (round 25, M5-1) ---')
     k_a = ai_client.get_plan_cache_key('tinh tong', ('Lớp', 'Học phí'), ())
     k_b = ai_client.get_plan_cache_key('tinh tong', ('Khoa', 'Tiền'), ())

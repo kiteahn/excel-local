@@ -1,0 +1,77 @@
+"""NN recovery-layer tests (INTEL-1/INTEL-2): the trained router
+only ever runs when the deterministic chain returns None, its
+plans carry ORIGINAL column names, ambiguous folded columns are
+never guessed, the destructive 'clean' action has a higher
+confidence gate, and a missing weights file disables the layer
+silently.
+
+Run: python3 -X utf8 test_nn_router.py
+"""
+import sys
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ai_client  # noqa: E402
+import nn_router  # noqa: E402
+
+PASS = 0
+
+
+def ok(name, cond):
+    global PASS
+    assert cond, f'FAIL: {name}'
+    PASS += 1
+    print(f'PASS {name}')
+
+
+STUDENTS = ['Mã SV', 'Họ tên', 'Ngày sinh', 'Lớp', 'Điểm', 'Quê quán']
+
+print('--- recovery routing (pass 1 returns None for these) ---')
+for prompt, expected in (
+        ('doi chieu ma sinh vien de lay diem', 'lookup'),
+        ('tong hop diem theo lop', 'summary'),
+        ('tim cac dong gan giong nhau theo ho ten', 'dedupe'),
+        ('tach file theo lop', 'split'),
+        ('quet du lieu tim khoa trung', 'scan'),
+        ('kiem chung du lieu voi file doi chieu', 'verify')):
+    ref = STUDENTS if expected in ('lookup', 'verify') else []
+    plan = ai_client.infer_smart_plan(prompt, STUDENTS, ref)
+    ok(f'N-01 no-diacritics routes to {expected}', plan and plan['action'] == expected)
+
+print('--- plan hygiene ---')
+plan = ai_client.infer_smart_plan('doi chieu ma sinh vien de lay diem', STUDENTS, STUDENTS)
+ok('N-02 lookup plan uses the key column, not the value column',
+   plan['key'] == 'Mã SV' and plan['ref_value'] == 'Điểm')
+plan = ai_client.infer_smart_plan('tong hop diem theo lop', STUDENTS, [])
+ok('N-03 summary group-by is the column after "theo"',
+   plan['key'] == 'Lớp' and plan['value'] == 'Điểm')
+ok('N-04 no folded column name ever leaks into a plan',
+   all(nn_router.fold_text(v) == v or v in STUDENTS or v == ''
+       for v in (plan['key'], plan['value'])))
+amb = ['Mã A', 'Ma A', 'Điểm']
+ok('N-05 ambiguous folded columns are excluded from mentions',
+   nn_router.mentioned_columns('ma a va diem', amb) == ['Điểm'])
+
+print('--- gates and resilience ---')
+with mock.patch.object(nn_router, 'predict', return_value=('clean', 0.70)):
+    ok('N-06 clean below its 0.85 gate falls through to None',
+       ai_client._nn_recovery('lam sach cot ho ten', STUDENTS, []) is None)
+with mock.patch.object(nn_router, 'predict', return_value=('clean', 0.95)):
+    ok('N-07 clean above its gate builds a plan',
+       (ai_client._nn_recovery('lam sach cot ho ten', STUDENTS, []) or {}).get('action') == 'clean')
+ok('N-07b duplicate REMOVAL (no diacritics) gets the designed refusal, never a trim plan',
+   (ai_client._nn_recovery('xoa dong trung theo ma sv', STUDENTS, []) or {}).get('action') == 'clarify')
+with mock.patch.object(nn_router, 'predict', return_value=('filter', 0.40)):
+    ok('N-08 low-confidence non-clean also falls through',
+       ai_client._nn_recovery('loc gi do', STUDENTS, []) is None)
+with mock.patch.object(nn_router, '_WEIGHTS_PATH', Path('/nonexistent/weights.json')):
+    nn_router._cache = None
+    ok('N-09 missing weights file disables the layer silently',
+       nn_router.predict('doi chieu ma') is None)
+    nn_router._cache = None
+ok('N-10 weights reload after the resilience probe', nn_router.predict('doi chieu') is not None)
+ok('N-11 pass 1 still wins over the NN (recovery never overrides)',
+   ai_client.infer_smart_plan('tìm khóa trùng theo mã sv', STUDENTS, [])['action'] == 'scan')
+
+print(f'\nAll {PASS} NN-router checks passed.')
