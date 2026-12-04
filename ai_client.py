@@ -1106,10 +1106,14 @@ def _filter_plan(prompt: str, p_lower: str, source_columns) -> dict | None:
         # Vietnamese value shapes to the matching categorical column. This is
         # deliberately narrow: it only runs before the generic wildcard
         # fallback, so an explicitly named column (5d) always wins.
+        has_status_word = False
         if not filter_col:
             status_words = ['không có mặt', 'vắng mặt', 'vắng', 'có mặt', 'đi muộn',
                             'đi trễ', 'nghỉ phép', 'nghỉ', 'chưa hoàn thành',
-                            'hoàn thành', 'chờ duyệt', 'đã duyệt']
+                            'hoàn thành', 'chờ duyệt', 'đã duyệt',
+                            'chưa thanh toán', 'đã thanh toán', 'chưa giao',
+                            'đang giao', 'đã giao', 'đã hủy']
+            has_status_word = any(word in p_lower for word in status_words)
             status_col = next((sc for sc in source_columns
                                if any(k in sc.lower() for k in ['trạng thái', 'tình trạng', 'tình hình'])), None)
             if status_col:
@@ -1163,6 +1167,8 @@ def _filter_plan(prompt: str, p_lower: str, source_columns) -> dict | None:
         # 5e. General fallback for single file filtering (never for
         # a bare 'liệt kê' — evidence or nothing, per CTO).
         if listing_only:
+            return None
+        if has_status_word:
             return None
         if source_columns:
             for sc in source_columns:
@@ -1537,6 +1543,8 @@ def _scan_plan(p_lower: str, source_columns) -> dict | None:
     # Negated removal ('không xóa, chỉ xem dòng trùng') is a read.
     if (any(m in p_lower for m in ('làm sạch', 'loại bỏ', 'xóa', 'xoá', 'remove', 'delete'))
             and not re.search(r'(không|đừng|chưa)\s+(xóa|xoá|loại bỏ)', p_lower)):
+        return None
+    if any(m in p_lower for m in ('tổng hợp', 'tính tổng', 'thống kê', 'trung bình', 'bình quân')):
         return None
     markers = ('quét dữ liệu', 'quét lỗi', 'quét chất lượng', 'kiểm tra chất lượng',
                'chất lượng dữ liệu', 'tìm trùng', 'tìm dòng trùng', 'tìm khóa trùng',
@@ -2081,6 +2089,22 @@ def _nn_build_plan(action, prompt, source_columns, reference_columns):
             value = f'<{_scale_num(m_lt.group(1), m_lt.group(2))}'
         elif m_ge:
             value = f'>={_scale_num(m_ge.group(1), m_ge.group(2))}'
+        if not mentions and value == '*':
+            _folded_status = (
+                'khong co mat', 'vang mat', 'chua hoan thanh', 'cho duyet', 'da duyet',
+                'chua thanh toan', 'da thanh toan', 'chua giao', 'dang giao', 'da giao',
+                'da huy', 'nghi phep',
+            )
+            sw_hit = next((sw for sw in _folded_status if sw in folded_f), None)
+            if sw_hit:
+                status_col = next(
+                    (sc for sc in source_columns
+                     if any(k in nn_router.fold_text(sc) for k in ('trang thai', 'tinh trang', 'tinh hinh'))),
+                    None,
+                )
+                if not status_col:
+                    return None
+                first, value = status_col, sw_hit
         return {'action': 'filter', 'key': first, 'value': value, 'ref_key': '',
                 'ref_value': '', 'selected_columns': '',
                 'message': f"Lọc dữ liệu theo '{first}' ({value})."}

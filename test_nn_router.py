@@ -86,5 +86,16 @@ avg_plan = ai_client._nn_build_plan('summary', 'tinh diem trung binh theo lop', 
 ok('N-14 summary builder infers avg agg', avg_plan and avg_plan.get('agg') == 'avg')
 lt_plan = ai_client._nn_build_plan('filter', 'loc dong diem duoi 5', STUDENTS, [])
 ok('N-15 filter builder parses <5 condition', lt_plan and lt_plan.get('value') == '<5')
+sum_dup_plan = ai_client.infer_smart_plan('tổng hợp các dòng trùng theo lớp', STUDENTS, [])
+ok('N-16 summary intent wins over scan on "tổng hợp ... trùng"', sum_dup_plan and sum_dup_plan['action'] == 'summary')
+ORD_NO_STATUS = ['Mã đơn', 'Khách hàng', 'Sản phẩm', 'Số lượng', 'Đơn giá', 'Ngày mua']
+ORD_WITH_STATUS = ORD_NO_STATUS + ['Trạng thái']
+no_status_plan = ai_client.infer_smart_plan('đơn hàng nào chưa thanh toán thì lọc ra', ORD_NO_STATUS, [])
+ok('N-17 filter status keyword without status column refuses to guess col 0',
+   no_status_plan is None or no_status_plan.get('action') == 'clarify')
+with_status_plan = ai_client.infer_smart_plan('đơn hàng nào chưa thanh toán thì lọc ra', ORD_WITH_STATUS, [])
+ok('N-18 filter status keyword maps to Trạng thái when present',
+   with_status_plan and with_status_plan['action'] == 'filter'
+   and with_status_plan['key'] == 'Trạng thái' and with_status_plan['value'] == 'chưa thanh toán')
 
 print(f'\nAll {PASS} NN-router checks passed.')

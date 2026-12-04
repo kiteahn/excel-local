@@ -872,6 +872,8 @@ ACTION_LABELS = {'lookup': 'Đối chiếu', 'summary': 'Tổng hợp', 'clean':
                  'scan': 'Quét chất lượng', 'split': 'Tách file', 'dedupe': 'Nghi trùng',
                  'dedupe_remove': 'Loại bỏ trùng đã chọn',
                  'clarify': 'Cần làm rõ'}
+AGG_TO_LABEL = {'sum': 'Tổng', 'avg': 'Trung bình', 'count': 'Đếm dòng', 'min': 'Nhỏ nhất', 'max': 'Lớn nhất'}
+LABEL_TO_AGG = {v: k for k, v in AGG_TO_LABEL.items()}
 
 
 def validate_plan(plan, source, reference=None, allow_clarify=False):
@@ -3460,7 +3462,8 @@ def open_ai_settings_dialog(app, tk, ttk, messagebox):
 
     dlg = tk.Toplevel(app.window)
     dlg.title('Cài đặt AI & Smart Router (Luân phiên Model Miễn phí / Trả phí)')
-    dlg.geometry('650x550')
+    dlg.geometry('680x670')
+    dlg.minsize(650, 620)
     dlg.transient(app.window)
     dlg.grab_set()
 
@@ -3548,6 +3551,19 @@ def open_ai_settings_dialog(app, tk, ttk, messagebox):
 
     adv_grid.columnconfigure(1, weight=1)
 
+    opt_frame = ttk.LabelFrame(f, text='Tùy chọn Nâng cao (Model cục bộ & Rust — mặc định TẮT)', padding=8)
+    opt_frame.pack(fill='x', pady=(0, 6))
+    knn_var = tk.BooleanVar(value=bool(cfg.get('knn_recovery_engine', False)))
+    rf_var = tk.BooleanVar(value=bool(cfg.get('tree_recovery_engine', False)))
+    rplan_var = tk.BooleanVar(value=bool(cfg.get('rust_plan_engine', False)))
+    rver_var = tk.BooleanVar(value=bool(cfg.get('rust_verify_engine', False)))
+    fb_var = tk.BooleanVar(value=bool(cfg.get('prompt_feedback_optin', False)))
+    ttk.Checkbutton(opt_frame, text='Bật kNN recovery (Pass 2)', variable=knn_var).grid(row=0, column=0, sticky='w', padx=(0, 14), pady=2)
+    ttk.Checkbutton(opt_frame, text='Bật Random Forest recovery (Pass 2)', variable=rf_var).grid(row=0, column=1, sticky='w', pady=2)
+    ttk.Checkbutton(opt_frame, text='Bật Rust plan sidecar (Pass 1)', variable=rplan_var).grid(row=1, column=0, sticky='w', padx=(0, 14), pady=2)
+    ttk.Checkbutton(opt_frame, text='Bật Rust verify sidecar (CSV)', variable=rver_var).grid(row=1, column=1, sticky='w', pady=2)
+    ttk.Checkbutton(opt_frame, text='Ghi log học cải tiến prompt (Flywheel cục bộ, đã che PII)', variable=fb_var).grid(row=2, column=0, columnspan=2, sticky='w', pady=2)
+
     status_lbl = ttk.Label(f, text='', font=('Segoe UI', 9), wraplength=610)
     status_lbl.pack(fill='x', pady=4)
 
@@ -3589,6 +3605,11 @@ def open_ai_settings_dialog(app, tk, ttk, messagebox):
                 'provider': prov_var.get(),
                 'auto_fallback': fallback_var.get(),
                 'vn_dot_thousands': dot_var.get(),
+                'knn_recovery_engine': knn_var.get(),
+                'tree_recovery_engine': rf_var.get(),
+                'rust_plan_engine': rplan_var.get(),
+                'rust_verify_engine': rver_var.get(),
+                'prompt_feedback_optin': fb_var.get(),
                 'openai_api_key': o_key,
                 'openai_model': model_var.get().strip(),
                 'openai_base_url': url_var.get().strip(),
@@ -3847,7 +3868,7 @@ def _build_app_class(tk, ttk, filedialog, messagebox):
                 ttk.Radiobutton(op_box, text=label, variable=self.action, value=value, command=self.labels).pack(side='left', padx=(0, 14))
             ttk.Label(op_box, text='Phép tính:').pack(side='left', padx=(10, 4))
             self.agg_display = tk.StringVar(value='Tổng')
-            self.agg_combo = ttk.Combobox(op_box, textvariable=self.agg_display, values=('Tổng', 'Trung bình'), state='disabled', width=12)
+            self.agg_combo = ttk.Combobox(op_box, textvariable=self.agg_display, values=tuple(AGG_TO_LABEL.values()), state='disabled', width=12)
             self.agg_combo.pack(side='left')
 
             config = ttk.Frame(controls)
@@ -4738,6 +4759,12 @@ def _build_app_class(tk, ttk, filedialog, messagebox):
                     messagebox.showinfo('💬 Trợ lý AI Giải Đáp & Hướng Dẫn', f'[{engine_name}]\n\n' + plan.get('message', 'Yêu cầu chưa đủ rõ.'))
                     return
                 self.action.set(plan['action'])
+                self._last_ai_proposal = (
+                    prompt,
+                    plan['action'],
+                    list(source['headers']),
+                    list(reference['headers']) if reference else [],
+                )
                 for key in self.vars:
                     self.vars[key].set(plan.get(key, ''))
                 if plan['action'] == 'verify':
@@ -4758,13 +4785,18 @@ def _build_app_class(tk, ttk, filedialog, messagebox):
                 messagebox.showinfo('Thiếu nguồn', 'Nạp file nguồn trước.')
                 return
             plan = proposal or {'action': self.action.get(), **{key: value.get() for key, value in self.vars.items()}, 'message': ''}
+            if proposal is None:
+                last_ai = getattr(self, '_last_ai_proposal', None)
+                if last_ai and self.prompt.get('1.0', 'end').strip() == last_ai[0] and plan['action'] != last_ai[1]:
+                    ai_client.record_correction(last_ai[0], last_ai[1], plan['action'], last_ai[2], last_ai[3])
+                    self._last_ai_proposal = None
             if plan.get('action') == 'verify' and proposal is None:
                 plan['selected_columns'] = self.vars['ref_value'].get()
             if plan.get('action') == 'summary':
                 if proposal is None:
-                    plan['agg'] = 'avg' if self.agg_display.get() == 'Trung bình' else 'sum'
+                    plan['agg'] = LABEL_TO_AGG.get(self.agg_display.get(), 'sum')
                 else:
-                    self.agg_display.set('Trung bình' if plan.get('agg') == 'avg' else 'Tổng')
+                    self.agg_display.set(AGG_TO_LABEL.get(plan.get('agg', 'sum'), 'Tổng'))
             plan['lenient_numbers'] = True
             plan['allow_dates'] = True
             plan['clean_output'] = self.clean_output.get()
@@ -4791,6 +4823,8 @@ def _build_app_class(tk, ttk, filedialog, messagebox):
             if not b_dir:
                 return
             plan = {'action': self.action.get(), **{key: value.get() for key, value in self.vars.items()}, 'message': ''}
+            if plan.get('action') == 'summary':
+                plan['agg'] = LABEL_TO_AGG.get(self.agg_display.get(), 'sum')
             plan['lenient_numbers'] = True
             plan['allow_dates'] = True
             plan['clean_output'] = self.clean_output.get()

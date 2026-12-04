@@ -1249,8 +1249,10 @@ fn filter_plan(prompt: &str, p_lower: &str, source_columns: &[String]) -> Option
         }
     }
     // 5d-bis: value shapes mapped to categorical columns.
+    let mut has_status_word = false;
     if !truthy(&filter_col) {
-        let status_words = ["không có mặt", "vắng mặt", "vắng", "có mặt", "đi muộn", "đi trễ", "nghỉ phép", "nghỉ", "chưa hoàn thành", "hoàn thành", "chờ duyệt", "đã duyệt"];
+        let status_words = ["không có mặt", "vắng mặt", "vắng", "có mặt", "đi muộn", "đi trễ", "nghỉ phép", "nghỉ", "chưa hoàn thành", "hoàn thành", "chờ duyệt", "đã duyệt", "chưa thanh toán", "đã thanh toán", "chưa giao", "đang giao", "đã giao", "đã hủy"];
+        has_status_word = contains_any(p_lower, &status_words);
         let status_col = source_columns
             .iter()
             .find(|sc| contains_any(&lower(sc), &["trạng thái", "tình trạng", "tình hình"]))
@@ -1313,6 +1315,9 @@ fn filter_plan(prompt: &str, p_lower: &str, source_columns: &[String]) -> Option
         return Some(filter_plan_of(fc, &fv, &req_cols_str, msg));
     }
     // 5e: generic single-file fallback.
+    if has_status_word {
+        return None;
+    }
     if !source_columns.is_empty() {
         let mut fc: Option<String> = None;
         for sc in source_columns {

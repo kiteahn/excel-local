@@ -122,4 +122,8 @@ with tempfile.TemporaryDirectory() as td:
        and all("SUM('_EL_tok'!$B$" in f['formula'] for f in sum_f))
     ok('T-22 legacy headers kept', res['rows'][0] == ['Nhom_chuan_hoa', 'So_dong', 'Tong'])
 
+for agg_k in ('sum', 'avg', 'count', 'min', 'max'):
+    lbl = app.AGG_TO_LABEL.get(agg_k)
+    ok(f'T-23 GUI agg roundtrip {agg_k}', lbl and app.LABEL_TO_AGG.get(lbl) == agg_k)
+
 print(f'\nAll {PASS} summary-ext checks passed.')
