@@ -1042,6 +1042,25 @@ def run():
            and 'loadAdminUsers(' in ui_html and 'delUser(' in ui_html
            and 'id="adminUsers"' in ui_html)
 
+        # 32. Headless Unicode PDF report export (XLSX, CSV, Batch) + IDOR + zero raw disk path leak
+        from pypdf import PdfReader
+
+        pdf_sum = client.get(f"/api/runs/{pv_sum.json()['run_id']}/report.pdf")
+        pdf_bv = client.get(f"/api/runs/{bv_id}/report.pdf")
+        pdf_idor = anon.get(f"/api/runs/{pv_sum.json()['run_id']}/report.pdf", headers=hdr_a)
+        assert pdf_sum.status_code == 200 and pdf_bv.status_code == 200
+        sum_pdf_text = '\n'.join(p.extract_text() or '' for p in PdfReader(io.BytesIO(pdf_sum.content)).pages)
+        bv_pdf_text = '\n'.join(p.extract_text() or '' for p in PdfReader(io.BytesIO(pdf_bv.content)).pages)
+        ok('S-57 headless PDF export produces valid Unicode Vietnamese PDFs for XLSX & Batch runs without disk paths',
+           pdf_idor.status_code == 404
+           and pdf_sum.content.startswith(b'%PDF-') and pdf_bv.content.startswith(b'%PDF-')
+           and 'Báo cáo phiên' in sum_pdf_text and '18' in sum_pdf_text
+           and 'batch_verify' in bv_pdf_text and 'b_f1.csv' in bv_pdf_text
+           and str(data_dir) not in sum_pdf_text and str(data_dir) not in bv_pdf_text)
+
+        ok('S-58 Web UI v1.6 links PDF report export for completed runs',
+           '/report.pdf' in ui_html)
+
     excel_app.WORK = orig_work
     print(f'\nAll {len(CHECKS)} local-server checks passed.')
 

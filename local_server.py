@@ -7,6 +7,7 @@ keeping all data 100% local with scrypt authentication and IDOR isolation.
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import hmac
 import io
@@ -205,6 +206,120 @@ def _execute_workbook_headless(
         json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8',
     )
     return report
+
+
+def _build_run_report_pdf(run_row: sqlite3.Row, report_detail: dict | None, target: Path) -> bytes:
+    """Render a clean Unicode Vietnamese PDF report for any completed run
+    (XLSX, CSV, split, or batch) headlessly via ReportLab (no Excel COM).
+    """
+    from xml.sax.saxutils import escape as xml_esc
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    font_name = 'Helvetica'
+    for candidate in (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/segoeui.ttf'), Path('C:/Windows/Fonts/tahoma.ttf')):
+        if candidate.is_file():
+            try:
+                if 'ExcelUni' not in pdfmetrics.getRegisteredFontNames():
+                    pdfmetrics.registerFont(TTFont('ExcelUni', str(candidate)))
+                font_name = 'ExcelUni'
+            except Exception:
+                font_name = 'Helvetica'
+            break
+
+    title_st = ParagraphStyle('t', fontName=font_name, fontSize=14, leading=18, textColor=colors.HexColor('#166534'))
+    body_st = ParagraphStyle('b', fontName=font_name, fontSize=9, leading=13, textColor=colors.HexColor('#0f172a'))
+    cell_st = ParagraphStyle('c', fontName=font_name, fontSize=8, leading=10, textColor=colors.HexColor('#0f172a'))
+
+    stats = json.loads(run_row['stats_json']) if run_row['stats_json'] else {}
+    story = [
+        Paragraph(xml_esc(f"Excel Local Lazy — Báo cáo phiên #{run_row['id']} ({run_row['action']})"), title_st),
+        Spacer(1, 6),
+        Paragraph(
+            xml_esc(
+                f"Trạng thái: {run_row['status']} | Thời gian: {run_row['created_at']} | "
+                f"Tệp kết quả: {target.name}"
+            ),
+            body_st,
+        ),
+    ]
+    if run_row['prompt_masked']:
+        story.append(Paragraph(xml_esc(f"Yêu cầu (đã che PII): {run_row['prompt_masked']}"), body_st))
+    if isinstance(report_detail, dict) and report_detail.get('output_sha256'):
+        story.append(Paragraph(xml_esc(f"SHA-256 kết quả: {report_detail['output_sha256']}"), body_st))
+    story.append(Spacer(1, 8))
+
+    if stats:
+        stat_rows = [[Paragraph('Chỉ số', cell_st), Paragraph('Giá trị', cell_st)]]
+        for k, v in stats.items():
+            stat_rows.append([Paragraph(xml_esc(str(k)), cell_st), Paragraph(xml_esc(str(v)), cell_st)])
+        st_tbl = Table(stat_rows, colWidths=[220, 480], repeatRows=1)
+        st_tbl.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#e2e8f0')),
+            ('GRID', (0, 0), (-1, -1), 0.4, colors.HexColor('#cbd5e1')),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('PADDING', (0, 0), (-1, -1), 4),
+        ]))
+        story.extend([st_tbl, Spacer(1, 10)])
+
+    # Extract up to 40 preview rows from the produced artifact (capped to keep PDF fast & compact).
+    table_rows: list[list[str]] = []
+    if target.is_file() and target.suffix.lower() == '.xlsx':
+        import openpyxl
+
+        wb = openpyxl.load_workbook(target, data_only=True, read_only=True)
+        try:
+            sh_name = (report_detail or {}).get('result_sheet')
+            ws = wb[sh_name] if (sh_name and sh_name in wb.sheetnames) else wb.worksheets[0]
+            for i, r in enumerate(ws.iter_rows(values_only=True)):
+                if i > 40:
+                    break
+                table_rows.append(['' if v is None else str(v) for v in r[:10]])
+        finally:
+            wb.close()
+    elif target.is_file() and target.suffix.lower() == '.csv':
+        with open(target, encoding='utf-8-sig', newline='') as fh:
+            for i, r in enumerate(csv.reader(fh)):
+                if i > 40:
+                    break
+                table_rows.append([str(v) for v in r[:10]])
+    elif target.is_dir():
+        if (target / 'batch_summary.json').is_file():
+            bs = json.loads((target / 'batch_summary.json').read_text(encoding='utf-8'))
+            table_rows.append(['STT', 'Tên file', 'Trạng thái', 'Tệp báo cáo / Lỗi'])
+            for item in bs.get('results', [])[:40]:
+                table_rows.append([
+                    str(item.get('index', '')), str(item.get('orig_name', '')),
+                    str(item.get('status', '')), str(item.get('output_file') or item.get('error') or ''),
+                ])
+        elif (target / 'index.json').is_file():
+            idx = json.loads((target / 'index.json').read_text(encoding='utf-8'))
+            table_rows.append(['Giá trị nhóm', 'File CSV', 'Số dòng'])
+            for item in idx.get('files', [])[:40]:
+                table_rows.append([str(item.get('value', '')), str(item.get('file', '')), str(item.get('rows', ''))])
+
+    if table_rows:
+        ncols = max(len(r) for r in table_rows)
+        norm = [r + [''] * (ncols - len(r)) for r in table_rows]
+        col_w = max(50, int(740 / max(1, ncols)))
+        pdf_rows = [[Paragraph(xml_esc(c[:120]), cell_st) for c in row] for row in norm]
+        dt = Table(pdf_rows, colWidths=[col_w] * ncols, repeatRows=1)
+        dt.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#dcfce7')),
+            ('GRID', (0, 0), (-1, -1), 0.35, colors.HexColor('#cbd5e1')),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('PADDING', (0, 0), (-1, -1), 3),
+        ]))
+        story.append(dt)
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=28, rightMargin=28, topMargin=28, bottomMargin=28)
+    doc.build(story)
+    return buf.getvalue()
 
 
 def _now_iso() -> str:
@@ -474,7 +589,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail='File lưu trữ trên đĩa không còn tồn tại.')
         return row
 
-    api = FastAPI(title='Excel Local Lazy — Private Server', version='1.5.0')
+    api = FastAPI(title='Excel Local Lazy — Private Server', version='1.6.0')
     login_fails: dict[tuple[str, str], list[float]] = {}
     login_lock = threading.Lock()
 
@@ -1466,6 +1581,41 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             )
         return FileResponse(target, filename=target.name)
 
+    @api.get('/api/runs/{run_id}/report.pdf')
+    def download_run_report_pdf(run_id: int, user: dict = Depends(require_user)):
+        conn = db_conn()
+        try:
+            row = conn.execute(
+                'SELECT id, action, prompt_masked, status, stats_json, output_path, created_at '
+                'FROM run_history WHERE id = ? AND user_id = ?',
+                (run_id, user['id']),
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row or not row['output_path']:
+            raise HTTPException(status_code=404, detail='Không có kết quả để xuất PDF.')
+        user_out_root = (outputs_dir / str(user['id'])).resolve()
+        target = Path(row['output_path']).resolve()
+        if user_out_root not in target.parents and target != user_out_root:
+            raise HTTPException(status_code=403, detail='Đường dẫn không hợp lệ.')
+        if not target.exists():
+            raise HTTPException(status_code=404, detail='File kết quả không còn trên đĩa.')
+        report_detail = None
+        for cand in (target / 'batch_summary.json', target.with_suffix('.json'), target.with_name(target.stem + '_report.json')):
+            if cand.is_file():
+                try:
+                    report_detail = json.loads(cand.read_text(encoding='utf-8'))
+                except (OSError, ValueError):
+                    pass
+                break
+        pdf_bytes = _build_run_report_pdf(row, report_detail, target)
+        safe_pdf = re.sub(r'["\r\n]', '', f'report_run_{run_id}_{row["action"]}.pdf')
+        return Response(
+            content=pdf_bytes,
+            media_type='application/pdf',
+            headers={'Content-Disposition': f'attachment; filename="{safe_pdf}"'},
+        )
+
     @api.get('/api/templates')
     def list_templates(user: dict = Depends(require_user)):
         conn = db_conn()
@@ -1931,7 +2081,7 @@ async function saveAsTemplate() {
 async function loadRuns() {
   const res = await api('/api/runs');
   const rows = res.runs.map(r => {
-    const dl = r.has_output ? `<a href="/api/runs/${Number(r.id)}/download">Tải về</a>` : esc(r.error || '');
+    const dl = r.has_output ? `<a href="/api/runs/${Number(r.id)}/download">Tải về</a> · <a href="/api/runs/${Number(r.id)}/report.pdf">PDF</a>` : esc(r.error || '');
     const f6b = (r.action === 'dedupe' && r.status === 'completed') ? ` <button class="sec" style="padding:4px 8px;font-size:12px;" onclick="openF6b(${Number(r.id)})">Loại trùng (F6b)</button>` : '';
     const del = r.status !== 'running' ? ` <button class="danger" onclick="delRun(${Number(r.id)})">Xóa</button>` : '';
     return `<tr><td>#${Number(r.id)}</td><td>${esc(r.action)}</td><td>${esc(r.status)}</td><td>${esc(r.prompt_masked)}</td><td>${dl}${f6b}${del}</td></tr>`;
