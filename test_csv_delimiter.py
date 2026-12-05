@@ -121,6 +121,81 @@ def run():
             raised = True
         ok('beyond-boundary input fails safe instead of mis-parsing', raised)
 
+        # 8) Semicolon CSV with quoted multiline fields + doubled-quote formula text
+        # containing commas (where csv.Sniffer mis-detects ',' from "","" inside quotes)
+        # still detects ';' cleanly.
+        semi_ml = base / 'semi_multiline_hyperlink.csv'
+        ml_lines = ['Ma_KH;Chi_nhanh;So_tien;Ghi_chu']
+        for i in range(1, 130):
+            if i % 25 == 0:
+                note = f'"Đơn hàng dòng {i}\nGhi chú chi nhánh CN-1"'
+            elif i % 12 == 0:
+                note = '"=HYPERLINK(""http://x"",""click"")"'
+            else:
+                note = f'Khách hàng {i}'
+            ml_lines.append(f'{i:06d};CN-{(i % 4) + 1};{i * 1000};{note}')
+        semi_ml.write_bytes(('\r\n'.join(ml_lines) + '\r\n').encode('utf-8-sig'))
+        ml_snap = app.inspect_file(semi_ml)
+        ok('semicolon CSV with multiline + quoted HYPERLINK(",") detects ";"',
+           ml_snap['headers'] == ['Ma_KH', 'Chi_nhanh', 'So_tien', 'Ghi_chu']
+           and ml_snap['dialect']['delimiter'] == ';'
+           and ml_snap['data'][24][3] == 'Đơn hàng dòng 25\nGhi chú chi nhánh CN-1'
+           and ml_snap['data'][11][3] == '=HYPERLINK("http://x","click")')
+
+        # 9) Combined Vietnamese/Excel CSV: UTF-8 BOM + ';' + CRLF + quoted fields
+        # containing commas and embedded CRLF + decimal-comma numbers reconciled
+        # against a standard comma/dot reference without losing BOM or verbatim text.
+        vn_bom = base / 'vn_excel_bom_semi.csv'
+        vn_bom.write_bytes((
+            'Mã;Số tiền;Ghi chú\r\n'
+            'SV01;1.234,56;"Hà Nội, Q1\r\nGhi chú, dòng 2"\r\n'
+            'SV02;-12,5;"Đà Nẵng, miền Trung"\r\n'
+            'SV03;0,75;"TP.HCM, Q3"\r\n'
+        ).encode('utf-8-sig'))
+        vn_ref = base / 'vn_excel_ref_comma.csv'
+        vn_ref.write_bytes((
+            'Mã,Số tiền,Ghi chú\n'
+            'SV01,1234.56,"Hà Nội, Q1\r\nGhi chú, dòng 2"\n'
+            'SV02,-12.5,"Đà Nẵng, miền Trung"\n'
+            'SV03,0.76,"TP.HCM, Q3"\n'
+        ).encode('utf-8'))
+        vn_snap = app.inspect_file(vn_bom)
+        vn_chk = app.run_verify(vn_snap, app.inspect_file(vn_ref), {
+            'key': 'Mã', 'ref_key': 'Mã',
+            'selected_columns': 'Số tiền, Ghi chú', 'allow_dates': False,
+        })
+        ok('UTF-8 BOM + ";" + quoted comma/CRLF + decimal-comma parses & verifies accurately',
+           vn_snap['headers'] == ['Mã', 'Số tiền', 'Ghi chú']
+           and not vn_snap['headers'][0].startswith('\ufeff')
+           and vn_snap['dialect']['delimiter'] == ';'
+           and vn_snap['data'][0] == ['SV01', '1.234,56', 'Hà Nội, Q1\r\nGhi chú, dòng 2']
+           and vn_snap['data'][1] == ['SV02', '-12,5', 'Đà Nẵng, miền Trung']
+           and vn_chk['summary']['matched_rows'] == 2
+           and vn_chk['summary']['mismatch_rows'] == 1
+           and vn_chk['issues'][0]['source_value'] == '0,75'
+           and vn_chk['issues'][0]['reference_value'] == '0.76')
+
+        # 10) >8192-char UTF-8 BOM ';' CSV whose 8192-char sniff boundary lands inside
+        # a quoted 3-line multiline field (leaving an unclosed quote in probe) still detects ';'.
+        vn_big = base / 'vn_excel_bom_8192_multiline.csv'
+        big_lines = ['Mã;Số tiền;Ghi chú']
+        for i in range(1, 33):
+            big_lines.append(
+                f'SV{i:02d};1.234,56;"Địa chỉ: Q1, TP.HCM ' + ('a' * 40)
+                + '\r\nGhi chú: =HYPERLINK(""http://x"",""y"") ' + ('b' * 180)
+                + '\r\nDòng 3"'
+            )
+        big_text = '\r\n'.join(big_lines) + '\r\n'
+        vn_big.write_bytes(big_text.encode('utf-8-sig'))
+        big_snap = app.inspect_file(vn_big)
+        ok('>8192-char UTF-8 BOM ";" CSV cut mid-quoted-multiline still detects ";"',
+           len(big_text) > 8192
+           and big_snap['headers'] == ['Mã', 'Số tiền', 'Ghi chú']
+           and big_snap['dialect']['delimiter'] == ';'
+           and len(big_snap['data']) == 32
+           and big_snap['data'][0][1] == '1.234,56'
+           and '=HYPERLINK("http://x","y")' in big_snap['data'][31][2])
+
     print(f'\nAll {len(CHECKS)} CSV delimiter checks passed.')
 
 

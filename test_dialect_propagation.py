@@ -176,6 +176,80 @@ def run():
         ok('DP-08b QUOTE_NONNUMERIC refused as unsupported_dialect',
            rc == 1 and resp['error']['code'] == 'unsupported_dialect')
 
+        # DP-09: Combined Vietnamese/Excel F1 parity — UTF-8 BOM + ';' + decimal commas
+        # + quoted commas/newlines crossing the 8192-char sniff boundary (source vs ',' ref).
+        vn_note_src = (
+            'Địa chỉ: Q1, TP.HCM ' + ('a' * 40)
+            + '\r\nGhi chú: =HYPERLINK("http://x","y") ' + ('b' * 180)
+            + '\r\nDòng 3'
+        )
+        vn_note_ref_diff = vn_note_src[:-6] + 'Dòng khác'
+        vn_note_q = '"' + vn_note_src.replace('"', '""') + '"'
+        vn_note_diff_q = '"' + vn_note_ref_diff.replace('"', '""') + '"'
+        vn_src_lines = ['Mã;Số tiền;Ghi chú']
+        vn_ref_lines = ['Mã,Số tiền,Ghi chú']
+        for i in range(1, 33):
+            if i == 2:
+                s_amt, r_amt, r_note = '-12,5', '-12.5', vn_note_q
+            elif i == 31:
+                s_amt, r_amt, r_note = '0,75', '0.76', vn_note_diff_q
+            elif i == 32:
+                s_amt, r_amt, r_note = '-1.234,56', '-1234.50', vn_note_q
+            else:
+                s_amt, r_amt, r_note = '1.234,56', '1234.56', vn_note_q
+            vn_src_lines.append(f'SV{i:02d};{s_amt};{vn_note_q}')
+            vn_ref_lines.append(f'SV{i:02d},{r_amt},{r_note}')
+        vn_src_dir = base / 'sources_vn'
+        vn_src_dir.mkdir()
+        vn_src = vn_src_dir / 'vn_bom_8192_semi.csv'
+        vn_ref = base / 'vn_ref_comma.csv'
+        vn_src_text = '\r\n'.join(vn_src_lines) + '\r\n'
+        vn_src_bytes = vn_src_text.encode('utf-8-sig')
+        vn_ref_bytes = ('\n'.join(vn_ref_lines) + '\n').encode('utf-8')
+        vn_src.write_bytes(vn_src_bytes)
+        vn_ref.write_bytes(vn_ref_bytes)
+
+        vn_src_snap = app.inspect_file(vn_src)
+        vn_ref_snap = app.inspect_file(vn_ref)
+        vn_plan = {'action': 'verify', 'key': 'Mã', 'ref_key': 'Mã', 'ref_value': '',
+                   'selected_columns': 'Số tiền, Ghi chú', 'message': 'vn f1 dialect parity'}
+        py_vn = app.run_verify(vn_src_snap, vn_ref_snap, vn_plan)
+        rc_vn, resp_vn = rust_verify(
+            vn_src, vn_ref, vn_plan, base / 'o8_vn.csv',
+            source_dialect=vn_src_snap['dialect'], reference_dialect=vn_ref_snap['dialect'],
+        )
+        app._rust_verify_enabled = lambda: False
+        rep_vn_py = app.execute_batch(vn_src_dir, reference_path=vn_ref, plan=dict(vn_plan), output_dir=base / 'out_vn_py')
+        app._rust_verify_enabled = lambda: True
+        app._rust_core_path = lambda: BINARY
+        rep_vn_rs = app.execute_batch(vn_src_dir, reference_path=vn_ref, plan=dict(vn_plan), output_dir=base / 'out_vn_rs')
+        py_vn_bytes = Path(rep_vn_py['results'][0]['output']).read_bytes()
+        rs_vn_bytes = Path(rep_vn_rs['results'][0]['output']).read_bytes()
+        rs_vn_rows = list(csv.reader(io.StringIO(rs_vn_bytes.decode('utf-8-sig'), newline='')))
+        ok('DP-09 F1 VN CSV parity (UTF-8 BOM + ";" + decimal comma + >8192 quoted multiline): Rust == Python bytes & values',
+           len(vn_src_text) > 8192
+           and vn_src_snap['headers'] == ['Mã', 'Số tiền', 'Ghi chú']
+           and vn_src_snap['dialect']['delimiter'] == ';'
+           and vn_ref_snap['dialect']['delimiter'] == ','
+           and rc_vn == 0
+           and resp_vn['result']['summary'] == py_vn['summary']
+           and resp_vn['result']['issues'] == py_vn['issues']
+           and py_vn['summary']['matched_rows'] == 30
+           and py_vn['summary']['mismatch_rows'] == 2
+           and py_vn['summary']['cells_mismatch'] == 3
+           and rep_vn_rs['succeeded'] == 1 and rep_vn_rs['results'][0].get('engine') == 'rust'
+           and rs_vn_bytes == py_vn_bytes
+           and rs_vn_bytes.startswith(b'\xef\xbb\xbf')
+           and rs_vn_bytes.endswith(b'\r\n')
+           and rs_vn_rows == [
+               ['Dòng', 'Khóa', 'Cột', 'Giá trị file gốc', 'Giá trị file đối chiếu', 'Kết quả'],
+               ['32', 'SV31', 'Số tiền', '0,75', '0.76', 'Lệch'],
+               ['32', 'SV31', 'Ghi chú', vn_note_src, vn_note_ref_diff, 'Lệch'],
+               ['33', 'SV32', 'Số tiền', '-1.234,56', '-1234.50', 'Lệch'],
+           ]
+           and vn_src.read_bytes() == vn_src_bytes
+           and vn_ref.read_bytes() == vn_ref_bytes)
+
     app._rust_verify_enabled, app._rust_core_path, app.WORK = originals
     print(f'\nAll {len(CHECKS)} dialect propagation checks passed.')
 

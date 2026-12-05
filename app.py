@@ -345,10 +345,44 @@ def _sniff_csv_dialect(text):
     # then rejects them as ragged. Normalise line endings in the SAMPLE
     # only; the parser below still reads the original text untouched.
     sniff_sample = text[:8192].replace('\r\n', '\n').replace('\r', '\n')
+    truncated = len(text) > 8192
+    probe = sniff_sample.rsplit('\n', 1)[0] if (truncated and '\n' in sniff_sample) else sniff_sample
+
+    def _valid_width(dlct):
+        rows = []
+        try:
+            for row in csv.reader(io.StringIO(probe, newline=''), dlct, strict=True):
+                rows.append(row)
+                if len(rows) >= 50:
+                    break
+        except csv.Error as exc:
+            # Slicing at 8192 chars can cut inside a quoted multiline record at EOF;
+            # keep complete rows already parsed before the truncated tail.
+            if not (truncated and len(rows) >= 2 and 'unexpected end of data' in str(exc).lower()):
+                return 0
+        if not rows:
+            return 0
+        w = len(rows[0])
+        return w if (w >= 2 and all(len(r) == w for r in rows)) else 0
+
     try:
-        return csv.Sniffer().sniff(sniff_sample, delimiters=',;\t')
+        sniffed = csv.Sniffer().sniff(sniff_sample, delimiters=',;\t')
     except csv.Error:
-        return csv.excel
+        sniffed = None
+    if sniffed is not None and _valid_width(sniffed) >= 2:
+        return sniffed
+
+    # Sniffer can either raise csv.Error or mis-detect ',' from quoted text like
+    # "=HYPERLINK(""http://x"",""click"")" inside a ';' CSV; probe candidates safely.
+    best_delim, best_width = None, 1
+    for cand in (',', ';', '\t'):
+        cand_dlct = csv.excel if cand == ',' else type('_SniffedExcel', (csv.excel,), {'delimiter': cand})
+        w = _valid_width(cand_dlct)
+        if w > best_width:
+            best_delim, best_width = cand, w
+    if best_delim is not None:
+        return csv.excel if best_delim == ',' else type('_SniffedExcel', (csv.excel,), {'delimiter': best_delim})
+    return sniffed if sniffed is not None else csv.excel
 
 
 def _dialect_for(path):
@@ -529,7 +563,7 @@ def select_header(snapshot, header_row, auto_heal=False):
     return snapshot
 
 
-def inspect_file(path, sheet='', header_row=1, lenient=False, auto_heal=False):
+def inspect_file(path, sheet='', header_row=1, lenient=False, auto_heal=False, allow_com=True):
     path = Path(path).resolve(strict=True)
     if path.suffix.lower() in ('.xlsx', '.xlsm') and path.with_name('~$' + path.name).exists():
         # shortcut: stale Excel owner files also block reads; add process-level detection if false positives matter.
@@ -545,6 +579,8 @@ def inspect_file(path, sheet='', header_row=1, lenient=False, auto_heal=False):
     elif lenient and path.suffix.lower() == '.xlsx':
         snapshot = load_xlsx_fast(path, sheet_name=sheet)
         if not snapshot:
+            if not allow_com:
+                raise ValueError('Không đọc được tệp .xlsx bằng bộ đọc cục bộ (tệp có thể bị hỏng hoặc không tương thích ở chế độ máy chủ không dùng Excel COM).')
             with tempfile.TemporaryDirectory(prefix='inspect-', dir=WORK) as directory:
                 copy = Path(directory) / ('input' + path.suffix.lower())
                 shutil.copyfile(path, copy)
@@ -553,6 +589,8 @@ def inspect_file(path, sheet='', header_row=1, lenient=False, auto_heal=False):
                 metadata = preflight(copy, lenient=lenient) if lenient else preflight(copy)
                 snapshot = bridge({'operation': 'inspect', 'input': str(copy), 'sheet': sheet, 'lenient': bool(lenient)}, directory)
     else:
+        if not allow_com:
+            raise ValueError('Định dạng hoặc chế độ đọc này yêu cầu Excel COM và không được bật ở chế độ máy chủ không dùng Excel COM.')
         with tempfile.TemporaryDirectory(prefix='inspect-', dir=WORK) as directory:
             copy = Path(directory) / ('input' + path.suffix.lower())
             shutil.copyfile(path, copy)
@@ -2670,12 +2708,14 @@ def bulk_keep_first(groups):
     return {g['group']: {'rows': list(g['rows']), 'keep': min(g['rows'])} for g in groups}
 
 
-def _dedup_remove_prepare(source_path, plan):
+def _dedup_remove_prepare(source_path, plan, *, allow_com=True):
     """Shared preview/execute preparation: inspect, hash, validate,
     run the F6 analysis itself, and membership-check the keep map
     against the fresh groups (spec §7.1)."""
-    source_path = Path(source_path)
-    snapshot = inspect_file(source_path)
+    source_path = Path(source_path).resolve(strict=True)
+    if source_path.suffix.lower() != '.csv':
+        raise ValueError('Loại bỏ trùng (F6b) v1 chỉ hỗ trợ file CSV.')
+    snapshot = inspect_file(source_path, allow_com=allow_com)
     validated = validate_plan(dict(plan), snapshot, None)
     if validated.get('action') != 'dedupe_remove':
         raise ValueError('Kế hoạch không phải dedupe_remove.')
@@ -2719,9 +2759,9 @@ def _dedup_remove_token(source_hash, validated, keep, output_dir):
     return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
 
 
-def preview_dedupe_remove(source_path, plan, output_dir=None):
+def preview_dedupe_remove(source_path, plan, output_dir=None, *, allow_com=True):
     output_dir = Path(output_dir).resolve() if output_dir else Path(source_path).resolve().parent
-    snapshot, validated, analysis = _dedup_remove_prepare(source_path, plan)
+    snapshot, validated, analysis = _dedup_remove_prepare(source_path, plan, allow_com=allow_com)
     keep = validated.get('keep') or {}
     token = _dedup_remove_token(file_hash(Path(source_path)), validated, keep, output_dir)
     _ISSUED_DEDUP_REMOVALS[token] = True
@@ -2784,10 +2824,10 @@ def _verify_dedupe_output(output_path, snapshot, groups, keep, source_hash_befor
     return problems
 
 
-def execute_dedupe_remove(source_path, plan, approval_token, output_dir=None):
+def execute_dedupe_remove(source_path, plan, approval_token, output_dir=None, *, allow_com=True):
     source_path = Path(source_path)
     output_dir = Path(output_dir).resolve() if output_dir else source_path.resolve().parent
-    snapshot, validated, analysis = _dedup_remove_prepare(source_path, plan)
+    snapshot, validated, analysis = _dedup_remove_prepare(source_path, plan, allow_com=allow_com)
     keep = validated.get('keep') or {}
     source_hash = file_hash(source_path)
     expected_token = _dedup_remove_token(source_hash, validated, keep, output_dir)

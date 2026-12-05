@@ -1109,6 +1109,1210 @@ def run():
         ok('S-63 Web UI enforces AbortController fetch timeout (timeoutMs)',
            'AbortController' in ui_html and 'timeoutMs: 120000' in ui_html and 'timeoutMs: 60000' in ui_html)
 
+        # 37. Batch near timeout (mocked _monotonic): in-flight resubmit gets 409,
+        # late completion marks remaining file timed_out, replay stays idempotent with 1 output dir.
+        pv_64 = client.post('/api/jobs/batch/preview', json={
+            'action': 'scan', 'file_ids': [id_bf1, id_bf2], 'plan': bs_plan,
+        })
+        assert pv_64.status_code == 200, pv_64.text
+        r64_id, r64_tok = pv_64.json()['run_id'], pv_64.json()['approval_token']
+        payload_64 = {'run_id': r64_id, 'approval_token': r64_tok}
+        before_64 = set(user_out_dir.iterdir())
+        clock_64 = [100.0]
+        entered_64 = threading.Event()
+        release_64 = threading.Event()
+        calls_64 = []
+        t64_holder = {}
+        orig_mono = local_server._monotonic
+        orig_batch_to = local_server.BATCH_EXEC_TIMEOUT_SECONDS
+
+        def slow_batch_64(*args, **kwargs):
+            calls_64.append(1)
+            entered_64.set()
+            release_64.wait(timeout=5.0)
+            clock_64[0] += 12.0  # advance past 10s batch deadline before file #2 starts
+            return orig_execute(*args, **kwargs)
+
+        def run_t64():
+            c = TestClient(api)
+            t64_holder['resp'] = c.post('/api/jobs/execute', json=payload_64, headers=admin_headers)
+
+        local_server._monotonic = lambda: clock_64[0]
+        local_server.BATCH_EXEC_TIMEOUT_SECONDS = 10.0
+        excel_app.execute = slow_batch_64
+        t64 = threading.Thread(target=run_t64)
+        try:
+            t64.start()
+            assert entered_64.wait(timeout=5.0), 'S-64 batch worker did not enter execute'
+            c_probe64 = TestClient(api)
+            dup_64 = c_probe64.post('/api/jobs/execute', json=payload_64, headers=admin_headers)
+            det_running_64 = c_probe64.get(f'/api/runs/{r64_id}', headers=admin_headers)
+            release_64.set()
+            t64.join(timeout=10.0)
+        finally:
+            release_64.set()
+            t64.join(timeout=5.0)
+            excel_app.execute = orig_execute
+            local_server._monotonic = orig_mono
+            local_server.BATCH_EXEC_TIMEOUT_SECONDS = orig_batch_to
+
+        resp_64 = t64_holder.get('resp')
+        det_done_64 = client.get(f'/api/runs/{r64_id}')
+        replay_64 = client.post('/api/jobs/execute', json=payload_64)
+        new_64 = set(user_out_dir.iterdir()) - before_64
+        ok('S-64 batch near timeout blocks concurrent resubmit (409), marks file #2 timed out, replays idempotently & leaves 1 dir',
+           dup_64.status_code == 409
+           and det_running_64.status_code == 200 and det_running_64.json()['status'] == 'running'
+           and 'approval_token' not in det_running_64.json()
+           and resp_64 is not None and resp_64.status_code == 200 and resp_64.json()['replayed'] is False
+           and resp_64.json()['stats'] == {'files_processed': 2, 'succeeded': 1, 'failed': 1}
+           and det_done_64.json()['report']['timed_out'] is True
+           and 'approval_token' not in det_done_64.json()
+           and det_done_64.json()['report']['results'][0]['status'] == 'success'
+           and 'Vượt thời hạn xử lý batch' in det_done_64.json()['report']['results'][1].get('error', '')
+           and replay_64.status_code == 200 and replay_64.json()['replayed'] is True
+           and replay_64.json()['output_path'] == resp_64.json()['output_path']
+           and len(calls_64) == 1
+           and len(new_64) == 1 and next(iter(new_64)).name == resp_64.json()['output_path'])
+
+        # 38. Late-finishing stale batch job (past timeout) after restart/recovery + retry
+        # CANNOT overwrite newer retry result and leaves ZERO orphan directories on disk.
+        pv_65 = client.post('/api/jobs/batch/preview', json={
+            'action': 'scan', 'file_ids': [id_bf1, id_bf2], 'plan': bs_plan,
+        })
+        assert pv_65.status_code == 200, pv_65.text
+        r65_id, r65_tok = pv_65.json()['run_id'], pv_65.json()['approval_token']
+        payload_65 = {'run_id': r65_id, 'approval_token': r65_tok}
+        before_65 = set(user_out_dir.iterdir())
+        clock_65 = [0.0]
+        old_entered_65 = threading.Event()
+        old_release_65 = threading.Event()
+        calls_65 = []
+        calls_65_lock = threading.Lock()
+        t65_old_holder = {}
+
+        def fenced_batch_65(*args, **kwargs):
+            with calls_65_lock:
+                calls_65.append(1)
+                idx = len(calls_65)
+            if idx == 1:
+                old_entered_65.set()
+                old_release_65.wait(timeout=5.0)
+                clock_65[0] = 25.0  # stale attempt resumes past 10s batch timeout
+            return orig_execute(*args, **kwargs)
+
+        def run_old_65():
+            c = TestClient(api)
+            t65_old_holder['resp'] = c.post('/api/jobs/execute', json=payload_65, headers=admin_headers)
+
+        local_server._monotonic = lambda: clock_65[0]
+        local_server.BATCH_EXEC_TIMEOUT_SECONDS = 10.0
+        excel_app.execute = fenced_batch_65
+        t65_old = threading.Thread(target=run_old_65)
+        try:
+            t65_old.start()
+            assert old_entered_65.wait(timeout=5.0), 'S-65 stale batch worker did not enter execute'
+            api_rec_65 = local_server.create_app(data_dir)
+            c_rec_65 = TestClient(api_rec_65)
+            det_failed_65 = c_rec_65.get(f'/api/runs/{r65_id}', headers=admin_headers)
+            det_idor_65 = c_rec_65.get(f'/api/runs/{r65_id}', headers=hdr_a)
+            resp_new_65 = c_rec_65.post('/api/jobs/execute', json=payload_65, headers=admin_headers)
+            old_release_65.set()
+            t65_old.join(timeout=10.0)
+        finally:
+            old_release_65.set()
+            t65_old.join(timeout=5.0)
+            excel_app.execute = orig_execute
+            local_server._monotonic = orig_mono
+            local_server.BATCH_EXEC_TIMEOUT_SECONDS = orig_batch_to
+
+        resp_old_65 = t65_old_holder.get('resp')
+        det_final_65 = client.get(f'/api/runs/{r65_id}')
+        replay_65 = client.post('/api/jobs/execute', json=payload_65)
+        new_65 = set(user_out_dir.iterdir()) - before_65
+        ok('S-65 stale late-finishing batch job gets 409, never overwrites newer retry result & leaves zero orphan dirs',
+           det_failed_65.status_code == 200 and det_failed_65.json()['status'] == 'failed'
+           and det_failed_65.json().get('approval_token') == r65_tok
+           and det_idor_65.status_code == 404
+           and resp_new_65.status_code == 200 and resp_new_65.json()['replayed'] is False
+           and resp_new_65.json()['stats'] == {'files_processed': 2, 'succeeded': 2, 'failed': 0}
+           and resp_old_65 is not None and resp_old_65.status_code == 409
+           and det_final_65.json()['status'] == 'completed'
+           and det_final_65.json()['stats'] == {'files_processed': 2, 'succeeded': 2, 'failed': 0}
+           and det_final_65.json()['output_name'] == resp_new_65.json()['output_path']
+           and replay_65.status_code == 200 and replay_65.json()['replayed'] is True
+           and replay_65.json()['output_path'] == resp_new_65.json()['output_path']
+           and len(new_65) == 1 and next(iter(new_65)).name == resp_new_65.json()['output_path'])
+
+        # 39. Post-write stale worker completing OR failing while newer attempt is actively 'running'
+        # is fenced off (409), cleans its own unattached output files, and leaves active attempt intact.
+        pv_66 = client.post('/api/jobs/preview', json={
+            'source_file_id': idem_file_id, 'prompt': 'quét fencing sau ghi đĩa', 'plan': idem_plan,
+        })
+        assert pv_66.status_code == 200, pv_66.text
+        r66_id, r66_tok = pv_66.json()['run_id'], pv_66.json()['approval_token']
+        payload_66 = {'run_id': r66_id, 'approval_token': r66_tok}
+        before_66 = set(user_out_dir.iterdir())
+        old_wrote_66 = threading.Event()
+        old_gate_66 = threading.Event()
+        new_entered_66 = threading.Event()
+        new_release_66 = threading.Event()
+        calls_66 = []
+        calls_66_lock = threading.Lock()
+        t66_old_h, t66_new_h = {}, {}
+
+        def fenced_postwrite_66(*args, **kwargs):
+            with calls_66_lock:
+                calls_66.append(1)
+                idx = len(calls_66)
+            if idx == 1:
+                rep = orig_execute(*args, **kwargs)  # writes old CSV+JSON before final DB commit
+                old_wrote_66.set()
+                old_gate_66.wait(timeout=5.0)
+                return rep
+            new_entered_66.set()
+            new_release_66.wait(timeout=5.0)
+            return orig_execute(*args, **kwargs)
+
+        excel_app.execute = fenced_postwrite_66
+        t66_old = threading.Thread(target=lambda: t66_old_h.__setitem__(
+            'resp', TestClient(api).post('/api/jobs/execute', json=payload_66, headers=admin_headers),
+        ))
+        t66_new = None
+        try:
+            t66_old.start()
+            assert old_wrote_66.wait(timeout=5.0), 'S-66 old worker did not finish writing output'
+            wrote_count_66 = len(set(user_out_dir.iterdir()) - before_66)
+            api_rec_66 = local_server.create_app(data_dir)
+            t66_new = threading.Thread(target=lambda: t66_new_h.__setitem__(
+                'resp', TestClient(api_rec_66).post('/api/jobs/execute', json=payload_66, headers=admin_headers),
+            ))
+            t66_new.start()
+            assert new_entered_66.wait(timeout=5.0), 'S-66 new worker did not enter execute'
+            old_gate_66.set()
+            t66_old.join(timeout=10.0)
+            after_stale_files_66 = set(user_out_dir.iterdir()) - before_66
+            mid_status_66 = TestClient(api_rec_66).get(f'/api/runs/{r66_id}', headers=admin_headers).json()['status']
+            new_release_66.set()
+            t66_new.join(timeout=10.0)
+        finally:
+            old_gate_66.set()
+            new_release_66.set()
+            t66_old.join(timeout=5.0)
+            if t66_new is not None:
+                t66_new.join(timeout=5.0)
+            excel_app.execute = orig_execute
+
+        # Sub-case: stale worker raising an exception while newer attempt is 'running' cannot flip it to 'failed'
+        pv_66b = client.post('/api/jobs/preview', json={
+            'source_file_id': idem_file_id, 'prompt': 'quét fencing lỗi muộn', 'plan': idem_plan,
+        })
+        assert pv_66b.status_code == 200, pv_66b.text
+        r66b_id, r66b_tok = pv_66b.json()['run_id'], pv_66b.json()['approval_token']
+        payload_66b = {'run_id': r66b_id, 'approval_token': r66b_tok}
+        before_66b = set(user_out_dir.iterdir())
+        err_old_in, err_old_go = threading.Event(), threading.Event()
+        err_new_in, err_new_go = threading.Event(), threading.Event()
+        calls_66b, calls_66b_lock = [], threading.Lock()
+        t66b_old_h, t66b_new_h = {}, {}
+
+        def fenced_late_err_66b(*args, **kwargs):
+            with calls_66b_lock:
+                calls_66b.append(1)
+                idx = len(calls_66b)
+            if idx == 1:
+                err_old_in.set()
+                err_old_go.wait(timeout=5.0)
+                raise RuntimeError('stale worker failed late')
+            err_new_in.set()
+            err_new_go.wait(timeout=5.0)
+            return orig_execute(*args, **kwargs)
+
+        excel_app.execute = fenced_late_err_66b
+        t66b_old = threading.Thread(target=lambda: t66b_old_h.__setitem__(
+            'resp', TestClient(api).post('/api/jobs/execute', json=payload_66b, headers=admin_headers),
+        ))
+        t66b_new = None
+        try:
+            t66b_old.start()
+            assert err_old_in.wait(timeout=5.0)
+            api_rec_66b = local_server.create_app(data_dir)
+            t66b_new = threading.Thread(target=lambda: t66b_new_h.__setitem__(
+                'resp', TestClient(api_rec_66b).post('/api/jobs/execute', json=payload_66b, headers=admin_headers),
+            ))
+            t66b_new.start()
+            assert err_new_in.wait(timeout=5.0)
+            err_old_go.set()
+            t66b_old.join(timeout=10.0)
+            mid_status_66b = TestClient(api_rec_66b).get(f'/api/runs/{r66b_id}', headers=admin_headers).json()['status']
+            err_new_go.set()
+            t66b_new.join(timeout=10.0)
+        finally:
+            err_old_go.set()
+            err_new_go.set()
+            t66b_old.join(timeout=5.0)
+            if t66b_new is not None:
+                t66b_new.join(timeout=5.0)
+            excel_app.execute = orig_execute
+
+        new_66 = set(user_out_dir.iterdir()) - before_66
+        # Subtract r66b's 2 output files from new_66 because r66b ran after before_66
+        new_66b = set(user_out_dir.iterdir()) - before_66b
+        only_66 = new_66 - new_66b
+        ok('S-66 stale post-write completion & late error both get 409, clean orphan CSV/JSON & leave active retry intact',
+           wrote_count_66 == 2
+           and t66_old_h.get('resp') is not None and t66_old_h['resp'].status_code == 409
+           and len(after_stale_files_66) == 0 and mid_status_66 == 'running'
+           and t66_new_h.get('resp') is not None and t66_new_h['resp'].status_code == 200
+           and sorted(p.suffix for p in only_66) == ['.csv', '.json']
+           and {p.stem for p in only_66} == {Path(t66_new_h['resp'].json()['output_path']).stem}
+           and t66b_old_h.get('resp') is not None and t66b_old_h['resp'].status_code == 409
+           and mid_status_66b == 'running'
+           and t66b_new_h.get('resp') is not None and t66b_new_h['resp'].status_code == 200
+           and sorted(p.suffix for p in new_66b) == ['.csv', '.json']
+           and {p.stem for p in new_66b} == {Path(t66b_new_h['resp'].json()['output_path']).stem})
+
+        # 40. Web UI tracks running runs via polling, disables execBtn while running, supports retry/detail & beforeunload
+        ok('S-67 Web UI syncs execBtn to server running state, polls running jobs, exposes retryRun/viewRunDetail & beforeunload',
+           'syncExecBtn(' in ui_html and 'runsPollTimer' in ui_html
+           and 'retryRun(' in ui_html and 'viewRunDetail(' in ui_html
+           and 'beforeunload' in ui_html
+           and "e.code === 'TIMEOUT'" in ui_html and 'e.status === 409' in ui_html)
+
+        # 41. Staging & post-publish output fencing when an old worker returns late:
+        # (a) headless XLSX staging (.tmp-*.xlsx removed before os.replace),
+        # (b) batch last-file staging (tmp_dir_b with 2 files + batch_summary.json removed before os.replace),
+        # (c) post-publish split directory + .json twin cleaned at BEGIN IMMEDIATE commit.
+        # 41a. Headless XLSX pre-publish staging fencing
+        pv_68a = client.post('/api/jobs/preview', json={
+            'source_file_id': xlsx_fid, 'sheet': 'Bang_diem', 'header_row': 1,
+            'prompt': 'tổng hợp Điểm theo Lớp (staging fence)',
+            'plan': {'action': 'summary', 'key': 'Lop', 'value': 'Diem', 'agg': 'sum'},
+        })
+        assert pv_68a.status_code == 200, pv_68a.text
+        r68a_id, r68a_tok = pv_68a.json()['run_id'], pv_68a.json()['approval_token']
+        payload_68a = {'run_id': r68a_id, 'approval_token': r68a_tok}
+        before_68a = set(user_out_dir.iterdir())
+        orig_preserve = excel_app.preserve_check
+        x68_staged, x68_gate = threading.Event(), threading.Event()
+        calls_68a, calls_68a_lock = [], threading.Lock()
+        staged_tmp_seen_68a = []
+        t68a_old_h = {}
+
+        def fenced_preserve_68a(*args, **kwargs):
+            with calls_68a_lock:
+                calls_68a.append(1)
+                idx = len(calls_68a)
+            if idx == 1:
+                staged_tmp_seen_68a.append(
+                    sum(1 for p in user_out_dir.iterdir() if '.tmp-' in p.name and p.suffix == '.xlsx')
+                )
+                x68_staged.set()
+                x68_gate.wait(timeout=5.0)
+            return orig_preserve(*args, **kwargs)
+
+        excel_app.preserve_check = fenced_preserve_68a
+        t68a_old = threading.Thread(target=lambda: t68a_old_h.__setitem__(
+            'resp', TestClient(api).post('/api/jobs/execute', json=payload_68a, headers=admin_headers),
+        ))
+        try:
+            t68a_old.start()
+            assert x68_staged.wait(timeout=5.0), 'S-68a headless XLSX worker did not reach staging'
+            api_rec_68a = local_server.create_app(data_dir)
+            resp_new_68a = TestClient(api_rec_68a).post('/api/jobs/execute', json=payload_68a, headers=admin_headers)
+            x68_gate.set()
+            t68a_old.join(timeout=10.0)
+        finally:
+            x68_gate.set()
+            t68a_old.join(timeout=5.0)
+            excel_app.preserve_check = orig_preserve
+        new_68a = set(user_out_dir.iterdir()) - before_68a
+
+        # 41b. Batch last-file staging fencing (both files written into tmp_dir_b, fenced right before os.replace)
+        pv_68b = client.post('/api/jobs/batch/preview', json={
+            'action': 'scan', 'file_ids': [id_bf1, id_bf2], 'plan': bs_plan,
+        })
+        assert pv_68b.status_code == 200, pv_68b.text
+        r68b_id, r68b_tok = pv_68b.json()['run_id'], pv_68b.json()['approval_token']
+        payload_68b = {'run_id': r68b_id, 'approval_token': r68b_tok}
+        before_68b = set(user_out_dir.iterdir())
+        b68_staged, b68_gate = threading.Event(), threading.Event()
+        calls_68b, calls_68b_lock = [], threading.Lock()
+        batch_tmp_seen_68b = []
+        t68b_old_h = {}
+
+        def fenced_batch_last_68b(*args, **kwargs):
+            with calls_68b_lock:
+                calls_68b.append(1)
+                idx = len(calls_68b)
+            if idx == 2:
+                rep = orig_execute(*args, **kwargs)  # file #2 of old batch finished into tmp_dir_b
+                batch_tmp_seen_68b.append(
+                    sum(1 for p in user_out_dir.iterdir() if '.tmp-' in p.name and p.is_dir())
+                )
+                b68_staged.set()
+                b68_gate.wait(timeout=5.0)
+                return rep
+            return orig_execute(*args, **kwargs)
+
+        excel_app.execute = fenced_batch_last_68b
+        t68b_old = threading.Thread(target=lambda: t68b_old_h.__setitem__(
+            'resp', TestClient(api).post('/api/jobs/execute', json=payload_68b, headers=admin_headers),
+        ))
+        try:
+            t68b_old.start()
+            assert b68_staged.wait(timeout=5.0), 'S-68b batch worker did not finish last staged file'
+            api_rec_68b = local_server.create_app(data_dir)
+            resp_new_68b = TestClient(api_rec_68b).post('/api/jobs/execute', json=payload_68b, headers=admin_headers)
+            b68_gate.set()
+            t68b_old.join(timeout=10.0)
+        finally:
+            b68_gate.set()
+            t68b_old.join(timeout=5.0)
+            excel_app.execute = orig_execute
+        new_68b = set(user_out_dir.iterdir()) - before_68b
+
+        # 41c. Post-publish split directory + JSON twin cleanup when stale worker loses final commit
+        pv_68c = client.post('/api/jobs/preview', json={
+            'source_file_id': src_id, 'prompt': 'tách lớp fencing thư mục',
+            'plan': {'action': 'split', 'key': 'Lớp', 'selected_columns': ''},
+        })
+        assert pv_68c.status_code == 200, pv_68c.text
+        r68c_id, r68c_tok = pv_68c.json()['run_id'], pv_68c.json()['approval_token']
+        payload_68c = {'run_id': r68c_id, 'approval_token': r68c_tok}
+        before_68c = set(user_out_dir.iterdir())
+        sp68_wrote, sp68_gate = threading.Event(), threading.Event()
+        calls_68c, calls_68c_lock = [], threading.Lock()
+        t68c_old_h = {}
+
+        def fenced_split_68c(*args, **kwargs):
+            with calls_68c_lock:
+                calls_68c.append(1)
+                idx = len(calls_68c)
+            if idx == 1:
+                rep = orig_execute(*args, **kwargs)  # publishes old split dir + .json before DB commit
+                sp68_wrote.set()
+                sp68_gate.wait(timeout=5.0)
+                return rep
+            return orig_execute(*args, **kwargs)
+
+        excel_app.execute = fenced_split_68c
+        t68c_old = threading.Thread(target=lambda: t68c_old_h.__setitem__(
+            'resp', TestClient(api).post('/api/jobs/execute', json=payload_68c, headers=admin_headers),
+        ))
+        try:
+            t68c_old.start()
+            assert sp68_wrote.wait(timeout=5.0), 'S-68c split worker did not write output'
+            wrote_count_68c = len(set(user_out_dir.iterdir()) - before_68c)
+            api_rec_68c = local_server.create_app(data_dir)
+            resp_new_68c = TestClient(api_rec_68c).post('/api/jobs/execute', json=payload_68c, headers=admin_headers)
+            sp68_gate.set()
+            t68c_old.join(timeout=10.0)
+        finally:
+            sp68_gate.set()
+            t68c_old.join(timeout=5.0)
+            excel_app.execute = orig_execute
+        new_68c = set(user_out_dir.iterdir()) - before_68c
+
+        ok('S-68 fencing cleans stale headless XLSX tmp, batch last-file tmp_dir & post-publish split dir+JSON without touching newer outputs',
+           staged_tmp_seen_68a == [1]
+           and resp_new_68a.status_code == 200 and t68a_old_h.get('resp') is not None and t68a_old_h['resp'].status_code == 409
+           and sorted(p.suffix for p in new_68a) == ['.json', '.xlsx']
+           and {p.stem for p in new_68a} == {Path(resp_new_68a.json()['output_path']).stem}
+           and not any('.tmp-' in p.name for p in new_68a)
+           and batch_tmp_seen_68b == [1]
+           and resp_new_68b.status_code == 200 and t68b_old_h.get('resp') is not None and t68b_old_h['resp'].status_code == 409
+           and len(new_68b) == 1 and next(iter(new_68b)).name == resp_new_68b.json()['output_path']
+           and wrote_count_68c == 2
+           and resp_new_68c.status_code == 200 and t68c_old_h.get('resp') is not None and t68c_old_h['resp'].status_code == 409
+           and len(new_68c) == 2
+           and sum(p.is_dir() for p in new_68c) == 1 and sum(p.suffix == '.json' for p in new_68c) == 1
+           and {p.stem for p in new_68c} == {Path(resp_new_68c.json()['output_path']).name})
+
+        # 42. Legacy SQLite schema upgrade (without claim_token, DELETE journal mode):
+        # two concurrent workers start together via Barrier(2), then DB is reopened a 3rd time,
+        # preserving existing rows, recovering legacy 'running' run, pruning expired session & allowing retry.
+        legacy_dir = Path(td) / 'srv_legacy_upgrade'
+        leg_up_dir = legacy_dir / 'uploads' / '1'
+        leg_out_dir = legacy_dir / 'outputs' / '1'
+        leg_up_dir.mkdir(parents=True, exist_ok=True)
+        leg_out_dir.mkdir(parents=True, exist_ok=True)
+        leg_csv = leg_up_dir / 'legacy.csv'
+        leg_csv.write_bytes(_csv_bytes([['Ma', 'Ten'], ['S1', 'An'], ['S1', 'An']]))
+        leg_snap = excel_app.inspect_file(leg_csv)
+        leg_plan = {'action': 'scan', 'key': 'Ma', 'selected_columns': 'Ten'}
+        leg_pv = excel_app.preview_plan(leg_snap, None, dict(leg_plan), output_dir=leg_out_dir)
+        leg_tok = leg_pv['approval_token']
+        leg_plan_json = json.dumps(
+            dict(leg_plan, sheet='', header_row=1, ref_sheet='', ref_header_row=1), ensure_ascii=False,
+        )
+        leg_sess_tok = 'legacy_valid_session_token_abcdef012345'
+        legacy_db = legacy_dir / 'excel_server.db'
+        lconn = sqlite3.connect(legacy_db)
+        try:
+            lconn.execute('PRAGMA journal_mode=DELETE')
+            lconn.executescript(
+                """
+                CREATE TABLE users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT UNIQUE NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE sessions (
+                    token_hash TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    expires_at REAL NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE uploaded_files (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    orig_name TEXT NOT NULL,
+                    stored_path TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    sheets_json TEXT NOT NULL,
+                    headers_json TEXT NOT NULL,
+                    row_count INTEGER NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE run_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    action TEXT NOT NULL,
+                    prompt_masked TEXT NOT NULL,
+                    source_file_id INTEGER,
+                    ref_file_id INTEGER,
+                    plan_json TEXT NOT NULL,
+                    approval_token TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    stats_json TEXT NOT NULL,
+                    output_path TEXT NOT NULL,
+                    error TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE plan_templates (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    plan_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(user_id, name)
+                );
+                CREATE TABLE prompt_feedback (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    kind TEXT NOT NULL,
+                    prompt_masked TEXT NOT NULL,
+                    predicted_action TEXT NOT NULL,
+                    corrected_action TEXT NOT NULL,
+                    columns_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                """
+            )
+            lconn.execute(
+                'INSERT INTO users (id, username, password_hash, role, created_at) VALUES (1, ?, ?, ?, ?)',
+                ('leg_admin', local_server.hash_password('LegacyPass123!'), 'admin', '2026-12-01T00:00:00'),
+            )
+            lconn.execute(
+                'INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, 1, ?, ?)',
+                (local_server._token_hash(leg_sess_tok), time.time() + 3600, '2026-12-01T00:00:00'),
+            )
+            lconn.execute(
+                'INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, 1, 1.0, ?)',
+                (local_server._token_hash('legacy_expired_session_tok'), '2020-01-01T00:00:00'),
+            )
+            lconn.execute(
+                'INSERT INTO uploaded_files (id, user_id, orig_name, stored_path, sha256, sheets_json, headers_json, row_count, created_at) '
+                'VALUES (1, 1, ?, ?, ?, ?, ?, 2, ?)',
+                ('legacy.csv', str(leg_csv), excel_app.file_hash(leg_csv), '[]', '["Ma","Ten"]', '2026-12-01T00:00:00'),
+            )
+            lconn.execute(
+                'INSERT INTO run_history (id, user_id, action, prompt_masked, source_file_id, ref_file_id, '
+                'plan_json, approval_token, status, stats_json, output_path, error, created_at) '
+                'VALUES (1, 1, ?, ?, 1, NULL, ?, ?, ?, ?, ?, ?, ?)',
+                ('scan', 'legacy completed', leg_plan_json, 'done_tok', 'completed', '{"issues_total":0}',
+                 str(leg_out_dir / 'legacy_existing.csv'), '', '2026-12-01T00:00:00'),
+            )
+            lconn.execute(
+                'INSERT INTO run_history (id, user_id, action, prompt_masked, source_file_id, ref_file_id, '
+                'plan_json, approval_token, status, stats_json, output_path, error, created_at) '
+                'VALUES (2, 1, ?, ?, 1, NULL, ?, ?, ?, ?, ?, ?, ?)',
+                ('scan', 'legacy interrupted', leg_plan_json, leg_tok, 'running', '{}', '', '', '2026-12-01T00:00:01'),
+            )
+            lconn.execute(
+                'INSERT INTO run_history (id, user_id, action, prompt_masked, source_file_id, ref_file_id, '
+                'plan_json, approval_token, status, stats_json, output_path, error, created_at) '
+                'VALUES (3, 1, ?, ?, 1, NULL, ?, ?, ?, ?, ?, ?, ?)',
+                ('scan', 'legacy previewed', leg_plan_json, leg_tok, 'previewed', '{}', '', '', '2026-12-01T00:00:02'),
+            )
+            lconn.commit()
+            had_claim_before = 'claim_token' in {r[1] for r in lconn.execute('PRAGMA table_info(run_history)').fetchall()}
+        finally:
+            lconn.close()
+
+        boot_barrier = threading.Barrier(2, timeout=5.0)
+        boot_errors = []
+        boot_apps = []
+        boot_lock = threading.Lock()
+
+        def boot_legacy_worker():
+            try:
+                boot_barrier.wait()
+                inst = local_server.create_app(legacy_dir)
+                with boot_lock:
+                    boot_apps.append(inst)
+            except BaseException as exc:
+                with boot_lock:
+                    boot_errors.append(exc)
+
+        lw1 = threading.Thread(target=boot_legacy_worker)
+        lw2 = threading.Thread(target=boot_legacy_worker)
+        lw1.start()
+        lw2.start()
+        lw1.join(timeout=15.0)
+        lw2.join(timeout=15.0)
+        # Reopen the upgraded DB a 3rd time to confirm migration idempotency
+        api_leg3 = local_server.create_app(legacy_dir)
+
+        lconn = sqlite3.connect(legacy_db)
+        try:
+            jmode_after = str(lconn.execute('PRAGMA journal_mode').fetchone()[0]).lower()
+            col_names_after = [r[1] for r in lconn.execute('PRAGMA table_info(run_history)').fetchall()]
+            up_col_names_after = [r[1] for r in lconn.execute('PRAGMA table_info(uploaded_files)').fetchall()]
+            rows_after = {
+                r[0]: (r[1], r[2], r[3], r[4])
+                for r in lconn.execute('SELECT id, status, claim_token, output_path, error FROM run_history').fetchall()
+            }
+            sess_count_after = lconn.execute('SELECT COUNT(*) FROM sessions').fetchone()[0]
+        finally:
+            lconn.close()
+
+        leg_hdr = {'Authorization': f'Bearer {leg_sess_tok}'}
+        c_leg = TestClient(api_leg3)
+        leg_me = c_leg.get('/api/auth/me', headers=leg_hdr)
+        leg_det2 = c_leg.get('/api/runs/2', headers=leg_hdr)
+        leg_retry2 = c_leg.post('/api/jobs/execute', json={'run_id': 2, 'approval_token': leg_tok}, headers=leg_hdr)
+        leg_replay2 = c_leg.post('/api/jobs/execute', json={'run_id': 2, 'approval_token': leg_tok}, headers=leg_hdr)
+        leg_out_files = set(leg_out_dir.iterdir())
+        ok('S-69 legacy DB without claim_token upgrades cleanly under 2 concurrent boots + 3rd reopen, preserves rows & allows retry',
+           had_claim_before is False
+           and boot_errors == [] and len(boot_apps) == 2
+           and jmode_after == 'wal'
+           and col_names_after.count('claim_token') == 1
+           and up_col_names_after.count('header_row') == 1
+           and rows_after[1] == ('completed', '', str(leg_out_dir / 'legacy_existing.csv'), '')
+           and rows_after[2] == ('failed', '', '', 'Phiên chạy bị gián đoạn khi server khởi động lại; có thể thử lại.')
+           and rows_after[3] == ('previewed', '', '', '')
+           and sess_count_after == 1
+           and leg_me.status_code == 200 and leg_me.json()['user']['username'] == 'leg_admin'
+           and leg_det2.status_code == 200 and leg_det2.json().get('approval_token') == leg_tok
+           and leg_retry2.status_code == 200 and leg_retry2.json()['replayed'] is False
+           and leg_replay2.status_code == 200 and leg_replay2.json()['replayed'] is True
+           and leg_replay2.json()['output_path'] == leg_retry2.json()['output_path']
+           and sorted(p.suffix for p in leg_out_files) == ['.csv', '.json']
+           and {p.stem for p in leg_out_files} == {Path(leg_retry2.json()['output_path']).stem})
+
+        # 42. S-70: Banner .xlsx upload auto-detects header_row, persists in /api/files,
+        # works across propose/preview/execute without explicit header_row, rejects merged headers,
+        # and accepts semicolon CSV with multiline + quoted HYPERLINK(",").
+        import openpyxl as _opx
+        wb_ban = _opx.Workbook()
+        ws_ban = wb_ban.active
+        ws_ban.title = 'Bao_cao'
+        ws_ban.append(['BÁO CÁO TỔNG HỢP QUÝ IV'])
+        ws_ban.append(['Đơn vị: Phòng Tài chính'])
+        ws_ban.append(['Ma_HD', 'Phong', 'So_tien', 'Ghi_chu'])
+        ws_ban.append(['0001', 'A', 1000, '=1+1'])
+        ws_ban.append(['0002', 'B', -25.5, '+CMD|test'])
+        ws_ban.append(['0003', 'A', 2500, 'Hợp lệ'])
+        ws_ban['D4'].data_type = 's'
+        ws_ban['D5'].data_type = 's'
+        buf_ban = io.BytesIO()
+        wb_ban.save(buf_ban)
+        wb_ban.close()
+
+        up_ban = client.post('/api/files/upload', files={'file': ('banner_report.xlsx', buf_ban.getvalue())})
+        assert up_ban.status_code == 200, up_ban.text
+        ban_j = up_ban.json()
+        files_after_ban = {f['id']: f for f in client.get('/api/files').json()['files']}
+        # Propose + preview + execute omitting header_row -> automatically uses stored header_row=3
+        prop_ban = client.post('/api/ai/propose', json={
+            'source_file_id': ban_j['id'], 'prompt': 'tổng hợp So_tien theo Phong',
+        })
+        pv_ban = client.post('/api/jobs/preview', json={
+            'source_file_id': ban_j['id'],
+            'plan': {'action': 'summary', 'key': 'Phong', 'value': 'So_tien', 'agg': 'sum'},
+        })
+        assert pv_ban.status_code == 200, pv_ban.text
+        ex_ban = client.post('/api/jobs/execute', json={
+            'run_id': pv_ban.json()['run_id'], 'approval_token': pv_ban.json()['approval_token'],
+        })
+
+        # Merged/empty header row with no valid table header is still cleanly rejected (400)
+        wb_mrg = _opx.Workbook()
+        ws_mrg = wb_mrg.active
+        ws_mrg.append(['Ma', 'Ho_ten', None, 'Luong'])
+        ws_mrg.append(['NV1', 'An', 'Van', 100])
+        buf_mrg = io.BytesIO()
+        wb_mrg.save(buf_mrg)
+        wb_mrg.close()
+        up_mrg = client.post('/api/files/upload', files={'file': ('merged_bad.xlsx', buf_mrg.getvalue())})
+
+        # Semicolon CSV with multiline + quoted HYPERLINK(",") uploads cleanly
+        semi_rows = ['Ma_KH;Chi_nhanh;So_tien;Ghi_chu'] + [
+            f'{i:06d};CN-1;{i * 100};' + ('"dòng 1\ndòng 2"' if i == 10 else ('"=HYPERLINK(""http://x"",""click"")"' if i == 20 else f'KH {i}'))
+            for i in range(1, 30)
+        ]
+        up_semi = client.post('/api/files/upload', files={
+            'file': ('semi_ml.csv', ('\r\n'.join(semi_rows) + '\r\n').encode('utf-8-sig'), 'text/csv'),
+        })
+        ui_latest = anon.get('/').text
+        ok('S-70 banner .xlsx upload auto-detects header_row, works without explicit header_row, rejects merged header & accepts semicolon multiline CSV',
+           ban_j['header_row'] == 3 and ban_j['headers'] == ['Ma_HD', 'Phong', 'So_tien', 'Ghi_chu']
+           and ban_j['row_count'] == 3
+           and files_after_ban[ban_j['id']]['header_row'] == 3
+           and prop_ban.status_code == 200
+           and ex_ban.status_code == 200
+           and up_mrg.status_code == 400
+           and up_semi.status_code == 200 and up_semi.json()['headers'] == ['Ma_KH', 'Chi_nhanh', 'So_tien', 'Ghi_chu']
+           and "sh.value = Number((src && src.header_row) || 1)" in ui_latest)
+
+        # 43. S-71: End-to-end Vietnamese/Excel CSV (UTF-8 BOM + ';' + CRLF + quoted comma/CRLF
+        # + decimal-comma numbers) through upload -> verify -> CSV download & ?format=xlsx.
+        vn_src_bytes = (
+            'Mã;Số tiền;Ghi chú\r\n'
+            'SV01;1.234,56;"Hà Nội, Q1\r\nGhi chú, dòng 2"\r\n'
+            'SV02;-12,5;"Đà Nẵng, miền Trung"\r\n'
+            'SV03;0,75;"=HYPERLINK(""http://x"",""click"")"\r\n'
+            'SV04;-1.234,56;"TP.HCM, Q3\r\nDòng 2"\r\n'
+        ).encode('utf-8-sig')
+        vn_ref_bytes = (
+            'Mã,Số tiền,Ghi chú\n'
+            'SV01,1234.56,"Hà Nội, Q1\r\nGhi chú, dòng 2"\n'
+            'SV02,-12.5,"Đà Nẵng, miền Trung"\n'
+            'SV03,0.76,"an toàn"\n'
+            'SV04,-1234.50,"TP.HCM, Q3\r\nDòng khác"\n'
+        ).encode('utf-8')
+        up_vn_s = client.post('/api/files/upload', files={'file': ('vn_bom_semi.csv', vn_src_bytes, 'text/csv')})
+        up_vn_r = client.post('/api/files/upload', files={'file': ('vn_ref.csv', vn_ref_bytes, 'text/csv')})
+        assert up_vn_s.status_code == 200 and up_vn_r.status_code == 200, (up_vn_s.text, up_vn_r.text)
+        pv_v71 = client.post('/api/jobs/preview', json={
+            'source_file_id': up_vn_s.json()['id'],
+            'ref_file_id': up_vn_r.json()['id'],
+            'prompt': 'đối chiếu CSV tiếng Việt BOM chấm phẩy',
+            'plan': {'action': 'verify', 'key': 'Mã', 'ref_key': 'Mã', 'selected_columns': 'Số tiền, Ghi chú'},
+        })
+        assert pv_v71.status_code == 200, pv_v71.text
+        v71_id = pv_v71.json()['run_id']
+        ex_v71 = client.post('/api/jobs/execute', json={
+            'run_id': v71_id, 'approval_token': pv_v71.json()['approval_token'],
+        })
+        assert ex_v71.status_code == 200, ex_v71.text
+        dl_v71_csv = client.get(f'/api/runs/{v71_id}/download')
+        dl_v71_xlsx = client.get(f'/api/runs/{v71_id}/download?format=xlsx')
+        assert dl_v71_csv.status_code == 200 and dl_v71_xlsx.status_code == 200
+        v71_csv_rows = list(csv.reader(io.StringIO(dl_v71_csv.content.decode('utf-8-sig'), newline='')))
+        with zipfile.ZipFile(io.BytesIO(dl_v71_xlsx.content), 'r') as zv71:
+            v71_xml = ''.join(zv71.read(n).decode('utf-8', errors='ignore') for n in zv71.namelist() if n.startswith('xl/worksheets/'))
+        wb_v71 = _opx.load_workbook(io.BytesIO(dl_v71_xlsx.content), data_only=False)
+        ws_v71 = wb_v71.active
+        ok('S-71 VN Excel CSV (UTF-8 BOM + ";" + quoted comma/CRLF + decimal comma) verifies & exports safely',
+           up_vn_s.json()['headers'] == ['Mã', 'Số tiền', 'Ghi chú']
+           and up_vn_s.json()['row_count'] == 4
+           and ex_v71.json()['stats']['matched_rows'] == 2
+           and ex_v71.json()['stats']['mismatch_rows'] == 2
+           and ex_v71.json()['stats']['cells_mismatch'] == 4
+           and dl_v71_csv.content.startswith(b'\xef\xbb\xbf')
+           and v71_csv_rows[1:] == [
+               ['4', 'SV03', 'Số tiền', '0,75', '0.76', 'Lệch'],
+               ['4', 'SV03', 'Ghi chú', '\'=HYPERLINK("http://x","click")', 'an toàn', 'Lệch'],
+               ['5', 'SV04', 'Số tiền', '-1.234,56', '-1234.50', 'Lệch'],
+               ['5', 'SV04', 'Ghi chú', 'TP.HCM, Q3\r\nDòng 2', 'TP.HCM, Q3\r\nDòng khác', 'Lệch'],
+           ]
+           and '<f>' not in v71_xml and '<f ' not in v71_xml
+           and ws_v71['D2'].value == '0,75' and ws_v71['D2'].data_type == 's'
+           and ws_v71['E2'].value == 0.76 and ws_v71['E2'].data_type == 'n'
+           and ws_v71['D3'].value == '=HYPERLINK("http://x","click")' and ws_v71['D3'].data_type == 's'
+           and ws_v71['D4'].value == '-1.234,56' and ws_v71['D4'].data_type == 's'
+           and ws_v71['E4'].value == -1234.5 and ws_v71['E4'].data_type == 'n'
+           and str(ws_v71['D5'].value).replace('\r\n', '\n') == 'TP.HCM, Q3\nDòng 2')
+        wb_v71.close()
+
+        # 44. S-72: Headless unreadable .xlsx fails fast (HTTP 400) without calling
+        # Excel COM bridge(), leaves no inspect-* temp dir, preserves the stored input
+        # file on disk (allowing later retry), and keeps Desktop allow_com=True fallback.
+        conn = sqlite3.connect(data_dir / 'excel_server.db')
+        xlsx_stored_72 = Path(conn.execute(
+            'SELECT stored_path FROM uploaded_files WHERE id = ?', (xlsx_fid,)
+        ).fetchone()[0])
+        conn.close()
+        xlsx_bytes_72 = xlsx_stored_72.read_bytes()
+        uploads_before_72 = set(xlsx_stored_72.parent.iterdir())
+        work_root_72 = Path(excel_app.WORK)
+        inspect_dirs_before_72 = {p.name for p in work_root_72.iterdir() if p.name.startswith('inspect-')}
+
+        pv_72 = client.post('/api/jobs/preview', json={
+            'source_file_id': xlsx_fid, 'sheet': 'Bang_diem', 'header_row': 1,
+            'prompt': 'tổng hợp thử lỗi headless xlsx',
+            'plan': {'action': 'summary', 'key': 'Lop', 'value': 'Diem', 'agg': 'sum'},
+        })
+        assert pv_72.status_code == 200, pv_72.text
+        r72_id, r72_tok = pv_72.json()['run_id'], pv_72.json()['approval_token']
+
+        bridge_calls_72 = []
+        orig_fast_72 = excel_app.load_xlsx_fast
+        orig_bridge_72 = excel_app.bridge
+
+        def _spy_bridge_72(job, directory, *args, **kwargs):
+            bridge_calls_72.append(dict(job))
+            raise AssertionError('bridge() must not be called in headless mode')
+
+        excel_app.load_xlsx_fast = lambda *a, **kw: None
+        excel_app.bridge = _spy_bridge_72
+        try:
+            up_fail_72 = client.post(
+                '/api/files/upload',
+                files={'file': ('unreadable_headless.xlsx', xlsx_bytes_72,
+                                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')},
+            )
+            prop_fail_72 = client.post('/api/ai/propose', json={
+                'source_file_id': xlsx_fid, 'sheet': 'Bang_diem', 'header_row': 1,
+                'prompt': 'tổng hợp Diem theo Lop',
+            })
+            pv_fail_72 = client.post('/api/jobs/preview', json={
+                'source_file_id': xlsx_fid, 'sheet': 'Bang_diem', 'header_row': 1,
+                'prompt': 'tổng hợp khi openpyxl thất bại',
+                'plan': {'action': 'summary', 'key': 'Lop', 'value': 'Diem', 'agg': 'sum'},
+            })
+            ex_fail_72 = client.post('/api/jobs/execute', json={
+                'run_id': r72_id, 'approval_token': r72_tok,
+            })
+            conn = sqlite3.connect(data_dir / 'excel_server.db')
+            runs_before_f6b_72 = conn.execute(
+                'SELECT id, action, status, output_path, error FROM run_history ORDER BY id'
+            ).fetchall()
+            files_before_f6b_72 = conn.execute(
+                'SELECT id, orig_name, stored_path, sha256 FROM uploaded_files ORDER BY id'
+            ).fetchall()
+            conn.close()
+            f6b_fail_72 = client.post('/api/jobs/dedupe-remove/preview', json={
+                'source_file_id': xlsx_fid, 'key': 'Ma_SV', 'keep': {},
+            })
+            conn = sqlite3.connect(data_dir / 'excel_server.db')
+            runs_after_f6b_72 = conn.execute(
+                'SELECT id, action, status, output_path, error FROM run_history ORDER BY id'
+            ).fetchall()
+            files_after_f6b_72 = conn.execute(
+                'SELECT id, orig_name, stored_path, sha256 FROM uploaded_files ORDER BY id'
+            ).fetchall()
+            conn.close()
+            f6b_csv_ok_72 = client.post('/api/jobs/dedupe-remove/preview', json={
+                'source_file_id': f_f6b, 'key': '=Ho_ten', 'keep': {},
+            })
+            direct_err_72 = ''
+            try:
+                excel_app.inspect_file(xlsx_stored_72, sheet='Bang_diem', header_row=1, lenient=True, allow_com=False)
+            except ValueError as exc:
+                direct_err_72 = str(exc)
+            strict_err_72 = ''
+            try:
+                excel_app.inspect_file(xlsx_stored_72, sheet='Bang_diem', header_row=1, lenient=False, allow_com=False)
+            except ValueError as exc:
+                strict_err_72 = str(exc)
+            headless_bridge_calls_72 = list(bridge_calls_72)
+
+            # Desktop default (allow_com=True) still reaches bridge() fallback when load_xlsx_fast returns None
+            desktop_hit_bridge_72 = False
+            try:
+                excel_app.inspect_file(xlsx_stored_72, sheet='Bang_diem', header_row=1, lenient=True)
+            except AssertionError:
+                desktop_hit_bridge_72 = True
+        finally:
+            excel_app.load_xlsx_fast = orig_fast_72
+            excel_app.bridge = orig_bridge_72
+
+        uploads_after_72 = set(xlsx_stored_72.parent.iterdir())
+        inspect_dirs_after_72 = {p.name for p in work_root_72.iterdir() if p.name.startswith('inspect-')}
+        ex_retry_72 = client.post('/api/jobs/execute', json={
+            'run_id': r72_id, 'approval_token': r72_tok,
+        })
+        ok('S-72 headless unreadable .xlsx & F6b non-CSV fail fast (400) without COM bridge, keep uploads/runs intact & preserve CSV/Desktop fallback',
+           up_fail_72.status_code == 400 and 'Excel COM' in up_fail_72.json().get('detail', '')
+           and prop_fail_72.status_code == 400 and 'Excel COM' in prop_fail_72.json().get('detail', '')
+           and pv_fail_72.status_code == 400 and 'Excel COM' in pv_fail_72.json().get('detail', '')
+           and ex_fail_72.status_code == 400 and 'Excel COM' in ex_fail_72.json().get('detail', '')
+           and f6b_fail_72.status_code == 400 and 'CSV' in f6b_fail_72.json().get('detail', '')
+           and runs_after_f6b_72 == runs_before_f6b_72
+           and files_after_f6b_72 == files_before_f6b_72
+           and f6b_csv_ok_72.status_code == 200 and f6b_csv_ok_72.json()['stats']['groups_total'] == 1
+           and 'Excel COM' in direct_err_72 and 'Excel COM' in strict_err_72
+           and headless_bridge_calls_72 == []
+           and desktop_hit_bridge_72 is True and len(bridge_calls_72) == 1
+           and xlsx_stored_72.exists() and xlsx_stored_72.read_bytes() == xlsx_bytes_72
+           and uploads_after_72 == uploads_before_72
+           and inspect_dirs_after_72 == inspect_dirs_before_72
+           and ex_retry_72.status_code == 200 and ex_retry_72.json()['status'] == 'completed'
+           and ex_retry_72.json()['replayed'] is False)
+
+        # 45. S-73: F6b UI/API metadata contract — GET /api/runs & GET /api/runs/{id}
+        # expose source_ext ('.csv' / '.xlsx' / '' when source file is deleted/missing,
+        # never guessed), Web UI gates F6b button/actions on '.csv' with short XLSX reason
+        # and no POST, while server keeps 400/404 fallback rejection intact.
+        pv_xdd_73 = client.post('/api/jobs/preview', json={
+            'source_file_id': xlsx_fid, 'sheet': 'Bang_diem', 'header_row': 1,
+            'prompt': 'tìm nghi trùng lớp trên xlsx',
+            'plan': {'action': 'dedupe', 'key': 'Lop', 'threshold': 0.85, 'fold_diacritics': True},
+        })
+        assert pv_xdd_73.status_code == 200, pv_xdd_73.text
+        xdd_id = pv_xdd_73.json()['run_id']
+        ex_xdd_73 = client.post('/api/jobs/execute', json={
+            'run_id': xdd_id, 'approval_token': pv_xdd_73.json()['approval_token'],
+        })
+        assert ex_xdd_73.status_code == 200, ex_xdd_73.text
+
+        # Deleted source file leaves run_history row without file metadata -> source_ext == '' (never guessed)
+        tmp_dd_csv_73 = _csv_bytes([['Ten', 'Lop'], ['Nguyễn An', 'A1'], ['Nguyen An', 'A1']])
+        up_tmp_dd_73 = client.post('/api/files/upload', files={'file': ('tmp_f6b_del.csv', tmp_dd_csv_73, 'text/csv')})
+        assert up_tmp_dd_73.status_code == 200, up_tmp_dd_73.text
+        tmp_dd_fid = up_tmp_dd_73.json()['id']
+        pv_ldd_73 = client.post('/api/jobs/preview', json={
+            'source_file_id': tmp_dd_fid, 'prompt': 'tìm nghi trùng tạm để xóa file',
+            'plan': {'action': 'dedupe', 'key': 'Ten', 'threshold': 0.85, 'fold_diacritics': True},
+        })
+        assert pv_ldd_73.status_code == 200, pv_ldd_73.text
+        ldd_id = pv_ldd_73.json()['run_id']
+        ex_ldd_73 = client.post('/api/jobs/execute', json={
+            'run_id': ldd_id, 'approval_token': pv_ldd_73.json()['approval_token'],
+        })
+        assert ex_ldd_73.status_code == 200, ex_ldd_73.text
+        del_tmp_73 = client.delete(f'/api/files/{tmp_dd_fid}')
+        assert del_tmp_73.status_code == 200, del_tmp_73.text
+
+        runs_73 = client.get('/api/runs')
+        assert runs_73.status_code == 200, runs_73.text
+        runs_by_id_73 = {r['id']: r for r in runs_73.json()['runs']}
+        det_csv_73 = client.get(f'/api/runs/{dd2_id}')
+        det_xlsx_73 = client.get(f'/api/runs/{xdd_id}')
+        det_miss_73 = client.get(f'/api/runs/{ldd_id}')
+        f6b_del_fallback_73 = client.post('/api/jobs/dedupe-remove/preview', json={
+            'source_file_id': tmp_dd_fid, 'key': 'Ten', 'keep': {},
+        })
+        ui_73 = anon.get('/').text
+        ok('S-73 F6b source_ext metadata distinguishes .csv/.xlsx/missing without guessing & Web UI gates F6b before POST',
+           runs_by_id_73[dd2_id]['source_ext'] == '.csv'
+           and det_csv_73.status_code == 200 and det_csv_73.json()['source_ext'] == '.csv'
+           and runs_by_id_73[xdd_id]['source_ext'] == '.xlsx'
+           and det_xlsx_73.status_code == 200 and det_xlsx_73.json()['source_ext'] == '.xlsx'
+           and runs_by_id_73[ldd_id]['source_ext'] == ''
+           and det_miss_73.status_code == 200 and det_miss_73.json()['source_ext'] == ''
+           and f6b_del_fallback_73.status_code == 404
+           and str(data_dir) not in runs_73.text
+           and str(data_dir) not in det_xlsx_73.text
+           and "const srcExt = String(r.source_ext || '').toLowerCase();" in ui_73
+           and "srcExt === '.csv'" in ui_73
+           and 'Loại trùng (F6b · chỉ CSV)' in ui_73
+           and "if (srcExt !== '.csv')" in ui_73
+           and "if (activeF6b.source_ext !== '.csv')" in ui_73)
+
+        # 46. S-74: F6b pre-write error boundary — 404/400 on preview & execute (including
+        # simulated legacy runs with NULL source_file_id, .xlsx source, or extensionless file)
+        # return BEFORE any SQLite mutation, output directory mkdir, or Excel COM bridge call.
+        u2_id_74 = user2.json()['user']['id']
+        u2_out_dir_74 = data_dir / 'outputs' / str(u2_id_74)
+        u2_out_existed_before_74 = u2_out_dir_74.exists()
+        up_u2_xlsx_74 = anon.post(
+            '/api/files/upload',
+            files={'file': ('u2_f6b_bad.xlsx', xlsx_bytes_72,
+                            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')},
+            headers=hdr_a,
+        )
+        assert up_u2_xlsx_74.status_code == 200, up_u2_xlsx_74.text
+        u2_xlsx_fid_74 = up_u2_xlsx_74.json()['id']
+
+        pv_u2_404_74 = anon.post('/api/jobs/dedupe-remove/preview', json={
+            'source_file_id': 999999, 'key': 'Ma_SV', 'keep': {},
+        }, headers=hdr_a)
+        pv_u2_400_74 = anon.post('/api/jobs/dedupe-remove/preview', json={
+            'source_file_id': u2_xlsx_fid_74, 'key': 'Ma_SV', 'keep': {},
+        }, headers=hdr_a)
+        out_after_pv_74 = u2_out_dir_74.exists()
+
+        # Simulate 3 legacy dedupe_remove runs without guessing format:
+        # (a) NULL source_file_id (404), (b) .xlsx source (400), (c) extensionless file on disk (400).
+        u2_noext_path_74 = data_dir / 'uploads' / str(u2_id_74) / 'legacy_noext_file'
+        u2_noext_path_74.write_bytes(_csv_bytes([['Ten'], ['An'], ['An']]))
+        conn = sqlite3.connect(data_dir / 'excel_server.db')
+        try:
+            u2_runs_after_pv_74 = conn.execute(
+                'SELECT COUNT(*) FROM run_history WHERE user_id = ?', (u2_id_74,)
+            ).fetchone()[0]
+            cur_f74 = conn.execute(
+                'INSERT INTO uploaded_files (user_id, orig_name, stored_path, sha256, sheets_json, headers_json, row_count, created_at, header_row) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                (u2_id_74, 'legacy_claims.csv', str(u2_noext_path_74), excel_app.file_hash(u2_noext_path_74),
+                 '[]', '["Ten"]', 2, '2026-12-01T00:00:00', 1),
+            )
+            u2_noext_fid_74 = cur_f74.lastrowid
+            leg_plan_74 = json.dumps({'action': 'dedupe_remove', 'key': 'Ten', 'keep': {}}, ensure_ascii=False)
+            leg_ids_74 = {}
+            for tag, fid_val, tok_val in (
+                ('null', None, 'tok_leg_null_74'),
+                ('xlsx', u2_xlsx_fid_74, 'tok_leg_xlsx_74'),
+                ('noext', u2_noext_fid_74, 'tok_leg_noext_74'),
+            ):
+                c_r = conn.execute(
+                    'INSERT INTO run_history (user_id, action, prompt_masked, source_file_id, ref_file_id, '
+                    'plan_json, approval_token, status, stats_json, output_path, error, created_at) '
+                    'VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)',
+                    (u2_id_74, 'dedupe_remove', f'legacy {tag}', fid_val, leg_plan_74, tok_val,
+                     'previewed', '{}', '', '', '2026-12-01T00:00:00'),
+                )
+                leg_ids_74[tag] = (c_r.lastrowid, tok_val)
+            conn.commit()
+        finally:
+            conn.close()
+
+        u2_runs_list_74 = {r['id']: r for r in anon.get('/api/runs', headers=hdr_a).json()['runs']}
+        bridge_calls_74 = []
+        orig_bridge_74 = excel_app.bridge
+        excel_app.bridge = lambda *a, **kw: (bridge_calls_74.append(1), (_ for _ in ()).throw(AssertionError('no COM')))
+        try:
+            ex_null_74 = anon.post('/api/jobs/execute', json={
+                'run_id': leg_ids_74['null'][0], 'approval_token': leg_ids_74['null'][1],
+            }, headers=hdr_a)
+            ex_xlsx_74 = anon.post('/api/jobs/execute', json={
+                'run_id': leg_ids_74['xlsx'][0], 'approval_token': leg_ids_74['xlsx'][1],
+            }, headers=hdr_a)
+            ex_noext_74 = anon.post('/api/jobs/execute', json={
+                'run_id': leg_ids_74['noext'][0], 'approval_token': leg_ids_74['noext'][1],
+            }, headers=hdr_a)
+        finally:
+            excel_app.bridge = orig_bridge_74
+
+        conn = sqlite3.connect(data_dir / 'excel_server.db')
+        try:
+            leg_rows_after_74 = {
+                tag: conn.execute(
+                    'SELECT status, error, claim_token, output_path FROM run_history WHERE id = ?',
+                    (rid,),
+                ).fetchone()
+                for tag, (rid, _) in leg_ids_74.items()
+            }
+        finally:
+            conn.close()
+
+        # Fresh-user valid CSV happy path when outputs/<uid> does NOT exist yet at preview time:
+        # preview issues valid approval_token without mkdir -> execute creates dir, writes CSV+JSON -> replay matches.
+        u2_csv_74 = _csv_bytes([
+            ['Ho_ten', 'Diem'],
+            ['Nguyễn Văn An', '8.5'],
+            ['Nguyen Van An', '8.5'],
+            ['Trần Thị Bình', '9.0'],
+        ])
+        up_u2_csv_74 = anon.post(
+            '/api/files/upload',
+            files={'file': ('u2_valid_f6b.csv', u2_csv_74, 'text/csv')},
+            headers=hdr_a,
+        )
+        assert up_u2_csv_74.status_code == 200, up_u2_csv_74.text
+        u2_csv_fid_74 = up_u2_csv_74.json()['id']
+        pv_u2_ok_74 = anon.post('/api/jobs/dedupe-remove/preview', json={
+            'source_file_id': u2_csv_fid_74, 'key': 'Ho_ten',
+            'keep': {'G001': {'rows': [2, 3], 'keep': 2}},
+            'prompt': 'loại trùng CSV chưa có thư mục output',
+        }, headers=hdr_a)
+        assert pv_u2_ok_74.status_code == 200, pv_u2_ok_74.text
+        out_after_ok_pv_74 = u2_out_dir_74.exists()
+        u2_ok_rid_74, u2_ok_tok_74 = pv_u2_ok_74.json()['run_id'], pv_u2_ok_74.json()['approval_token']
+        ex_u2_ok_74 = anon.post('/api/jobs/execute', json={
+            'run_id': u2_ok_rid_74, 'approval_token': u2_ok_tok_74,
+        }, headers=hdr_a)
+        rep_u2_ok_74 = anon.post('/api/jobs/execute', json={
+            'run_id': u2_ok_rid_74, 'approval_token': u2_ok_tok_74,
+        }, headers=hdr_a)
+        u2_out_files_74 = set(u2_out_dir_74.iterdir()) if u2_out_dir_74.exists() else set()
+
+        ok('S-74 F6b 404/400 pre-write checks (incl. orig_name vs stored_path) & fresh-user CSV preview->execute->replay without premature mkdir',
+           u2_out_existed_before_74 is False
+           and pv_u2_404_74.status_code == 404
+           and pv_u2_400_74.status_code == 400 and 'CSV' in pv_u2_400_74.json().get('detail', '')
+           and out_after_pv_74 is False and u2_runs_after_pv_74 == 0
+           and u2_runs_list_74[leg_ids_74['null'][0]]['source_ext'] == ''
+           and u2_runs_list_74[leg_ids_74['xlsx'][0]]['source_ext'] == '.xlsx'
+           and u2_runs_list_74[leg_ids_74['noext'][0]]['source_ext'] == ''
+           and ex_null_74.status_code == 404
+           and ex_xlsx_74.status_code == 400 and 'CSV' in ex_xlsx_74.json().get('detail', '')
+           and ex_noext_74.status_code == 400 and 'CSV' in ex_noext_74.json().get('detail', '')
+           and all(row == ('previewed', '', '', '') for row in leg_rows_after_74.values())
+           and bridge_calls_74 == []
+           and out_after_ok_pv_74 is False
+           and ex_u2_ok_74.status_code == 200 and ex_u2_ok_74.json()['replayed'] is False
+           and ex_u2_ok_74.json()['stats']['rows_removed'] == 1
+           and rep_u2_ok_74.status_code == 200 and rep_u2_ok_74.json()['replayed'] is True
+           and rep_u2_ok_74.json()['output_path'] == ex_u2_ok_74.json()['output_path']
+           and rep_u2_ok_74.json()['stats'] == ex_u2_ok_74.json()['stats']
+           and u2_out_dir_74.exists()
+           and sorted(p.suffix for p in u2_out_files_74) == ['.csv', '.json'])
+
+        # 47. S-75: F6b concurrent execute (in-flight 409 + Barrier(2) race + replay, 1 output)
+        # and mid-write failure between CSV publish and audit JSON publish: failed run cleans
+        # half-published CSV, keeps output_path='', rejects download (404), and clean retry succeeds.
+        # 47a. Deterministic in-flight overlap (Event) -> 409 while running, replay after completion
+        pv_75a = client.post('/api/jobs/dedupe-remove/preview', json={
+            'source_file_id': f_f6b, 'key': '=Ho_ten',
+            'keep': {'G001': {'rows': [2, 3], 'keep': 2}},
+            'prompt': 'F6b đồng thời in-flight 409',
+        })
+        assert pv_75a.status_code == 200, pv_75a.text
+        r75a_id, r75a_tok = pv_75a.json()['run_id'], pv_75a.json()['approval_token']
+        payload_75a = {'run_id': r75a_id, 'approval_token': r75a_tok}
+        before_75a = set(user_out_dir.iterdir())
+        entered_75a, release_75a = threading.Event(), threading.Event()
+        calls_75a, t75a_h = [], {}
+        orig_exec_f6b = excel_app.execute_dedupe_remove
+
+        def slow_f6b_75a(*args, **kwargs):
+            calls_75a.append(1)
+            entered_75a.set()
+            release_75a.wait(timeout=5.0)
+            return orig_exec_f6b(*args, **kwargs)
+
+        excel_app.execute_dedupe_remove = slow_f6b_75a
+        t75a = threading.Thread(target=lambda: t75a_h.__setitem__(
+            'resp', TestClient(api).post('/api/jobs/execute', json=payload_75a, headers=admin_headers),
+        ))
+        try:
+            t75a.start()
+            assert entered_75a.wait(timeout=5.0), 'S-75a F6b worker did not enter execute_dedupe_remove'
+            dup_75a = TestClient(api).post('/api/jobs/execute', json=payload_75a, headers=admin_headers)
+            release_75a.set()
+            t75a.join(timeout=10.0)
+        finally:
+            release_75a.set()
+            t75a.join(timeout=5.0)
+            excel_app.execute_dedupe_remove = orig_exec_f6b
+
+        resp_75a = t75a_h.get('resp')
+        replay_75a = client.post('/api/jobs/execute', json=payload_75a)
+        new_75a = set(user_out_dir.iterdir()) - before_75a
+
+        # 47b. Simultaneous Barrier(2) race on same F6b run/token -> 1 engine call & 1 CSV+JSON pair
+        pv_75r = client.post('/api/jobs/dedupe-remove/preview', json={
+            'source_file_id': f_f6b, 'key': '=Ho_ten',
+            'keep': {'G001': {'rows': [2, 3], 'keep': 2}},
+            'prompt': 'F6b đồng thời Barrier(2)',
+        })
+        assert pv_75r.status_code == 200, pv_75r.text
+        r75r_id, r75r_tok = pv_75r.json()['run_id'], pv_75r.json()['approval_token']
+        payload_75r = {'run_id': r75r_id, 'approval_token': r75r_tok}
+        before_75r = set(user_out_dir.iterdir())
+        bar_75r = threading.Barrier(2, timeout=5.0)
+        done_other_75r = threading.Event()
+        calls_75r, race_75r = [], {}
+
+        def paced_f6b_75r(*args, **kwargs):
+            calls_75r.append(1)
+            done_other_75r.wait(timeout=1.5)
+            return orig_exec_f6b(*args, **kwargs)
+
+        def racer_75r(slot):
+            c = TestClient(api)
+            bar_75r.wait()
+            race_75r[slot] = c.post('/api/jobs/execute', json=payload_75r, headers=admin_headers)
+            done_other_75r.set()
+
+        excel_app.execute_dedupe_remove = paced_f6b_75r
+        tr1 = threading.Thread(target=racer_75r, args=('t1',))
+        tr2 = threading.Thread(target=racer_75r, args=('t2',))
+        try:
+            tr1.start(); tr2.start()
+            tr1.join(timeout=10.0); tr2.join(timeout=10.0)
+        finally:
+            done_other_75r.set()
+            tr1.join(timeout=5.0); tr2.join(timeout=5.0)
+            excel_app.execute_dedupe_remove = orig_exec_f6b
+
+        res_75r = [race_75r.get('t1'), race_75r.get('t2')]
+        statuses_75r = sorted(r.status_code for r in res_75r if r is not None)
+        winner_75r = next((r for r in res_75r if r is not None and r.status_code == 200 and not r.json().get('replayed')), None)
+        new_75r = set(user_out_dir.iterdir()) - before_75r
+
+        # 47c. Simulated write failure between CSV publish and audit JSON publish:
+        # run ends 'failed' with output_path='', removes unpaired CSV, download returns 404,
+        # and retry succeeds cleanly with 1 fresh CSV+JSON pair (never pointing at aborted file).
+        import os as _os_75
+        pv_75b = client.post('/api/jobs/dedupe-remove/preview', json={
+            'source_file_id': f_f6b, 'key': '=Ho_ten',
+            'keep': {'G001': {'rows': [2, 3], 'keep': 2}},
+            'prompt': 'F6b lỗi ghi giữa CSV và audit JSON',
+        })
+        assert pv_75b.status_code == 200, pv_75b.text
+        r75b_id, r75b_tok = pv_75b.json()['run_id'], pv_75b.json()['approval_token']
+        payload_75b = {'run_id': r75b_id, 'approval_token': r75b_tok}
+        before_75b = set(user_out_dir.iterdir())
+        orig_replace_75 = _os_75.replace
+        json_fail_fired_75 = [False]
+        out_root_75 = str(user_out_dir.resolve())
+
+        def fail_audit_json_once_75(src, dst, *args, **kwargs):
+            if (not json_fail_fired_75[0]
+                    and str(dst).endswith('.json')
+                    and str(Path(dst).parent.resolve()) == out_root_75):
+                json_fail_fired_75[0] = True
+                raise OSError('simulated disk full on audit JSON')
+            return orig_replace_75(src, dst, *args, **kwargs)
+
+        _os_75.replace = fail_audit_json_once_75
+        try:
+            fail_75b = client.post('/api/jobs/execute', json=payload_75b)
+        finally:
+            _os_75.replace = orig_replace_75
+
+        files_after_fail_75b = set(user_out_dir.iterdir()) - before_75b
+        det_fail_75b = client.get(f'/api/runs/{r75b_id}')
+        dl_fail_75b = client.get(f'/api/runs/{r75b_id}/download')
+        conn = sqlite3.connect(data_dir / 'excel_server.db')
+        db_fail_75b = conn.execute(
+            'SELECT status, output_path, claim_token, error FROM run_history WHERE id = ?', (r75b_id,)
+        ).fetchone()
+        conn.close()
+
+        retry_75b = client.post('/api/jobs/execute', json=payload_75b)
+        replay_75b = client.post('/api/jobs/execute', json=payload_75b)
+        dl_ok_75b = client.get(f'/api/runs/{r75b_id}/download')
+        new_75b = set(user_out_dir.iterdir()) - before_75b
+
+        ok('S-75 F6b concurrent execute (409/replay, 1 output) & audit-JSON failure cleans unpaired CSV, stays failed/empty & retries cleanly',
+           dup_75a.status_code == 409
+           and resp_75a is not None and resp_75a.status_code == 200 and resp_75a.json()['replayed'] is False
+           and replay_75a.status_code == 200 and replay_75a.json()['replayed'] is True
+           and replay_75a.json()['output_path'] == resp_75a.json()['output_path']
+           and len(calls_75a) == 1
+           and sorted(p.suffix for p in new_75a) == ['.csv', '.json']
+           and {p.stem for p in new_75a} == {Path(resp_75a.json()['output_path']).stem}
+           and len(calls_75r) == 1 and winner_75r is not None
+           and statuses_75r in ([200, 409], [200, 200])
+           and (statuses_75r == [200, 409] or all(r.json()['output_path'] == winner_75r.json()['output_path'] for r in res_75r))
+           and sorted(p.suffix for p in new_75r) == ['.csv', '.json']
+           and {p.stem for p in new_75r} == {Path(winner_75r.json()['output_path']).stem}
+           and json_fail_fired_75[0] is True
+           and fail_75b.status_code == 400 and 'Không ghi được báo cáo JSON' in fail_75b.json().get('detail', '')
+           and len(files_after_fail_75b) == 0
+           and db_fail_75b[0] == 'failed' and db_fail_75b[1] == '' and db_fail_75b[2] == ''
+           and 'Không ghi được báo cáo JSON' in db_fail_75b[3]
+           and det_fail_75b.status_code == 200 and det_fail_75b.json()['status'] == 'failed'
+           and det_fail_75b.json()['output_name'] == '' and det_fail_75b.json().get('approval_token') == r75b_tok
+           and dl_fail_75b.status_code == 404
+           and retry_75b.status_code == 200 and retry_75b.json()['replayed'] is False
+           and replay_75b.status_code == 200 and replay_75b.json()['replayed'] is True
+           and replay_75b.json()['output_path'] == retry_75b.json()['output_path']
+           and dl_ok_75b.status_code == 200
+           and sorted(p.suffix for p in new_75b) == ['.csv', '.json']
+           and {p.stem for p in new_75b} == {Path(retry_75b.json()['output_path']).stem})
+
     excel_app.WORK = orig_work
     print(f'\nAll {len(CHECKS)} local-server checks passed.')
 

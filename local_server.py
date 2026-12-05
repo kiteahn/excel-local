@@ -44,6 +44,7 @@ HEADLESS_WORKBOOK_ACTIONS = frozenset(('lookup', 'summary', 'clean', 'filter'))
 BATCH_ACTIONS = frozenset(('verify', 'scan'))
 BATCH_MAX_FILES = 50
 BATCH_EXEC_TIMEOUT_SECONDS = 120.0
+_monotonic = time.monotonic
 XLSX_EXPORT_MAX_ROWS = 50_000
 # Reuse app.py's stdlib sanitizer so Web download and Desktop GUI share one rule set.
 _neutralize_csv_cell = excel_app._neutralize_verify_csv_cell
@@ -54,7 +55,11 @@ _sanitize_report_csv_bytes = excel_app.sanitize_report_csv_bytes
 def _inspect_uploaded(path: Path, sheet: str = '', header_row: int = 1) -> dict:
     # Headless server reads .xlsx via pure-Python openpyxl fast loader (no Excel COM spawn),
     # while keeping strict ragged CSV validation on .csv uploads.
-    return excel_app.inspect_file(path, sheet, header_row, lenient=(path.suffix.lower() == '.xlsx'))
+    return excel_app.inspect_file(
+        path, sheet, header_row,
+        lenient=(path.suffix.lower() == '.xlsx'),
+        allow_com=False,
+    )
 
 
 def _inject_cached_formula_values(xlsx_path: Path, specs: list[dict]) -> None:
@@ -122,6 +127,7 @@ def _execute_workbook_headless(
     plan: dict,
     output_dir: Path,
     approval_token: str,
+    check_claim=None,
 ) -> dict:
     """Headless pure-Python XLSX publisher for lookup/summary/clean/filter.
 
@@ -186,28 +192,36 @@ def _execute_workbook_headless(
         for snap in (source, ref_used):
             if snap and excel_app.file_hash(snap['path']) != snap['hash']:
                 raise ValueError('File nguồn thay đổi trong lúc chạy; không bàn giao kết quả.')
+        if check_claim is not None:
+            check_claim()
         os.replace(tmp_xlsx, final_xlsx)
     except BaseException:
         tmp_xlsx.unlink(missing_ok=True)
         raise
 
-    out_sha = excel_app.file_hash(final_xlsx)
-    report = dict(
-        stats,
-        action=plan['action'],
-        stats=dict(stats),
-        result_sheet=result_name,
-        workbook_engine='openpyxl-headless-formulas',
-        formula_checks=sum(len(s.get('formulas', [])) for s in sheets),
-        saved_cell_checks=saved_checks,
-        preservation=preservation,
-        source_unchanged=True,
-        output=str(final_xlsx),
-        output_sha256=out_sha,
-    )
-    (output_dir / f'{basename}.json').write_text(
-        json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8',
-    )
+    json_target = output_dir / f'{basename}.json'
+    try:
+        out_sha = excel_app.file_hash(final_xlsx)
+        report = dict(
+            stats,
+            action=plan['action'],
+            stats=dict(stats),
+            result_sheet=result_name,
+            workbook_engine='openpyxl-headless-formulas',
+            formula_checks=sum(len(s.get('formulas', [])) for s in sheets),
+            saved_cell_checks=saved_checks,
+            preservation=preservation,
+            source_unchanged=True,
+            output=str(final_xlsx),
+            output_sha256=out_sha,
+        )
+        json_target.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8',
+        )
+    except BaseException:
+        final_xlsx.unlink(missing_ok=True)
+        json_target.unlink(missing_ok=True)
+        raise
     return report
 
 
@@ -378,6 +392,17 @@ def _now_iso() -> str:
     return time.strftime('%Y-%m-%dT%H:%M:%S')
 
 
+def _source_ext(stored_path: str | None) -> str:
+    if not stored_path:
+        return ''
+    p = Path(stored_path)
+    try:
+        p = p.resolve()
+    except OSError:
+        pass
+    return p.suffix.lower()
+
+
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
     digest = hashlib.scrypt(password.encode('utf-8'), salt=salt, n=16384, r=8, p=1, dklen=32)
@@ -403,73 +428,119 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode('utf-8')).hexdigest()
 
 
+_SCHEMA_DDL = (
+    """
+    CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        expires_at REAL NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS uploaded_files (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        orig_name TEXT NOT NULL,
+        stored_path TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        sheets_json TEXT NOT NULL,
+        headers_json TEXT NOT NULL,
+        row_count INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        header_row INTEGER NOT NULL DEFAULT 1
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS run_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        action TEXT NOT NULL,
+        prompt_masked TEXT NOT NULL,
+        source_file_id INTEGER,
+        ref_file_id INTEGER,
+        plan_json TEXT NOT NULL,
+        approval_token TEXT NOT NULL,
+        status TEXT NOT NULL,
+        stats_json TEXT NOT NULL,
+        output_path TEXT NOT NULL,
+        error TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        claim_token TEXT NOT NULL DEFAULT ''
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS plan_templates (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        plan_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(user_id, name)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS prompt_feedback (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        prompt_masked TEXT NOT NULL,
+        predicted_action TEXT NOT NULL,
+        corrected_action TEXT NOT NULL,
+        columns_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+)
+
+
 def _init_db(db_path: Path) -> None:
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, timeout=15.0, isolation_level=None)
     try:
-        conn.execute('PRAGMA journal_mode=WAL')
+        conn.execute('PRAGMA busy_timeout=15000')
         conn.execute('PRAGMA foreign_keys=ON')
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT UNIQUE NOT NULL,
-                password_hash TEXT NOT NULL,
-                role TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS sessions (
-                token_hash TEXT PRIMARY KEY,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                expires_at REAL NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS uploaded_files (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                orig_name TEXT NOT NULL,
-                stored_path TEXT NOT NULL,
-                sha256 TEXT NOT NULL,
-                sheets_json TEXT NOT NULL,
-                headers_json TEXT NOT NULL,
-                row_count INTEGER NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS run_history (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                action TEXT NOT NULL,
-                prompt_masked TEXT NOT NULL,
-                source_file_id INTEGER,
-                ref_file_id INTEGER,
-                plan_json TEXT NOT NULL,
-                approval_token TEXT NOT NULL,
-                status TEXT NOT NULL,
-                stats_json TEXT NOT NULL,
-                output_path TEXT NOT NULL,
-                error TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS plan_templates (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                name TEXT NOT NULL,
-                plan_json TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                UNIQUE(user_id, name)
-            );
-            CREATE TABLE IF NOT EXISTS prompt_feedback (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                kind TEXT NOT NULL,
-                prompt_masked TEXT NOT NULL,
-                predicted_action TEXT NOT NULL,
-                corrected_action TEXT NOT NULL,
-                columns_json TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            """
-        )
-        conn.commit()
+        # Retry rollback->WAL transition if two workers start concurrently on a legacy DB.
+        for attempt in range(6):
+            try:
+                conn.execute('PRAGMA journal_mode=WAL')
+                break
+            except sqlite3.OperationalError as exc:
+                msg = str(exc).lower()
+                if attempt == 5 or ('locked' not in msg and 'busy' not in msg):
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+        conn.execute('BEGIN IMMEDIATE')
+        try:
+            for stmt in _SCHEMA_DDL:
+                conn.execute(stmt)
+            run_cols = {r[1] for r in conn.execute('PRAGMA table_info(run_history)').fetchall()}
+            if 'claim_token' not in run_cols:
+                try:
+                    conn.execute("ALTER TABLE run_history ADD COLUMN claim_token TEXT NOT NULL DEFAULT ''")
+                except sqlite3.OperationalError as exc:
+                    if 'duplicate column name' not in str(exc).lower():
+                        raise
+            up_cols = {r[1] for r in conn.execute('PRAGMA table_info(uploaded_files)').fetchall()}
+            if 'header_row' not in up_cols:
+                try:
+                    conn.execute('ALTER TABLE uploaded_files ADD COLUMN header_row INTEGER NOT NULL DEFAULT 1')
+                except sqlite3.OperationalError as exc:
+                    if 'duplicate column name' not in str(exc).lower():
+                        raise
+            conn.execute('COMMIT')
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute('ROLLBACK')
+            raise
     finally:
         conn.close()
 
@@ -495,9 +566,9 @@ class ProposeReq(BaseModel):
     ref_file_id: int | None = None
     prompt: str
     sheet: str = ''
-    header_row: int = 1
+    header_row: int | None = None
     ref_sheet: str = ''
-    ref_header_row: int = 1
+    ref_header_row: int | None = None
 
 
 class PreviewReq(BaseModel):
@@ -506,9 +577,9 @@ class PreviewReq(BaseModel):
     prompt: str = ''
     plan: dict[str, Any]
     sheet: str = ''
-    header_row: int = 1
+    header_row: int | None = None
     ref_sheet: str = ''
-    ref_header_row: int = 1
+    ref_header_row: int | None = None
 
 
 class ExecuteReq(BaseModel):
@@ -538,9 +609,9 @@ class BatchPreviewReq(BaseModel):
     plan: dict[str, Any]
     prompt: str = ''
     sheet: str = ''
-    header_row: int = 1
+    header_row: int | None = None
     ref_sheet: str = ''
-    ref_header_row: int = 1
+    ref_header_row: int | None = None
 
 
 class TemplateReq(BaseModel):
@@ -579,17 +650,55 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         return conn
 
     # Recover any runs orphaned mid-execution by a prior crash/restart and prune expired sessions.
-    _boot_conn = db_conn()
+    _boot_conn = db_conn(isolation_level=None)
     try:
-        _boot_conn.execute(
-            "UPDATE run_history SET status = 'failed', "
-            "error = 'Phiên chạy bị gián đoạn khi server khởi động lại; có thể thử lại.' "
-            "WHERE status = 'running'"
-        )
-        _boot_conn.execute('DELETE FROM sessions WHERE expires_at < ?', (time.time(),))
-        _boot_conn.commit()
+        _boot_conn.execute('BEGIN IMMEDIATE')
+        try:
+            _boot_conn.execute(
+                "UPDATE run_history SET status = 'failed', claim_token = '', "
+                "error = 'Phiên chạy bị gián đoạn khi server khởi động lại; có thể thử lại.' "
+                "WHERE status = 'running'"
+            )
+            _boot_conn.execute('DELETE FROM sessions WHERE expires_at < ?', (time.time(),))
+            _boot_conn.execute('COMMIT')
+        except BaseException:
+            if _boot_conn.in_transaction:
+                _boot_conn.execute('ROLLBACK')
+            raise
     finally:
         _boot_conn.close()
+
+    def _remove_output_artifacts(path_str: str, user_out_root: Path) -> None:
+        if not path_str:
+            return
+        root_resolved = user_out_root.resolve()
+        target = Path(path_str).resolve()
+        if root_resolved not in target.parents or target == root_resolved:
+            return
+        if target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
+        else:
+            target.unlink(missing_ok=True)
+        for twin in (target.with_suffix('.json'), target.with_name(target.stem + '_report.json')):
+            try:
+                if root_resolved in twin.resolve().parents:
+                    twin.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    class _StaleClaimError(Exception):
+        pass
+
+    def _is_claim_active(run_id: int, user_id: int, token: str) -> bool:
+        c = db_conn()
+        try:
+            r = c.execute(
+                'SELECT status, claim_token FROM run_history WHERE id = ? AND user_id = ?',
+                (run_id, user_id),
+            ).fetchone()
+            return bool(r and r['status'] == 'running' and hmac.compare_digest(r['claim_token'], token))
+        finally:
+            c.close()
 
     def _has_users(conn: sqlite3.Connection) -> bool:
         return conn.execute('SELECT 1 FROM users LIMIT 1').fetchone() is not None
@@ -865,7 +974,13 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         def _store_and_inspect() -> tuple[dict, str]:
             dest.write_bytes(raw)
             try:
-                s = _inspect_uploaded(dest)
+                try:
+                    s = _inspect_uploaded(dest)
+                except excel_app.HeaderValidationError:
+                    # Auto-detect real header row on banner .xlsx workbooks; never relax strict CSV validation.
+                    if ext != '.xlsx':
+                        raise
+                    s = _inspect_uploaded(dest, header_row='auto')
             except Exception:
                 dest.unlink(missing_ok=True)
                 raise
@@ -875,18 +990,19 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             snap, file_sha = await run_in_threadpool(_store_and_inspect)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f'File không hợp lệ: {exc}')
+        detected_header_row = int(snap.get('header_row', 1) or 1)
         conn = db_conn()
         try:
             cur = conn.execute(
                 """
-                INSERT INTO uploaded_files (user_id, orig_name, stored_path, sha256, sheets_json, headers_json, row_count, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO uploaded_files (user_id, orig_name, stored_path, sha256, sheets_json, headers_json, row_count, created_at, header_row)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     user['id'], orig_name, str(dest), file_sha,
                     json.dumps(snap.get('sheets', []), ensure_ascii=False),
                     json.dumps(snap.get('headers', []), ensure_ascii=False),
-                    len(snap.get('data', [])), _now_iso(),
+                    len(snap.get('data', [])), _now_iso(), detected_header_row,
                 ),
             )
             file_id = cur.lastrowid
@@ -896,7 +1012,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         return {
             'id': file_id, 'orig_name': orig_name, 'sha256': file_sha,
             'sheets': snap.get('sheets', []), 'headers': snap.get('headers', []),
-            'row_count': len(snap.get('data', [])),
+            'row_count': len(snap.get('data', [])), 'header_row': detected_header_row,
         }
 
     @api.get('/api/files')
@@ -904,7 +1020,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         conn = db_conn()
         try:
             rows = conn.execute(
-                'SELECT id, orig_name, sha256, sheets_json, headers_json, row_count, created_at '
+                'SELECT id, orig_name, sha256, sheets_json, headers_json, row_count, header_row, created_at '
                 'FROM uploaded_files WHERE user_id = ? ORDER BY id DESC',
                 (user['id'],),
             ).fetchall()
@@ -916,7 +1032,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                     'id': r['id'], 'orig_name': r['orig_name'], 'sha256': r['sha256'],
                     'sheets': json.loads(r['sheets_json']),
                     'headers': json.loads(r['headers_json']),
-                    'row_count': r['row_count'], 'created_at': r['created_at'],
+                    'row_count': r['row_count'], 'header_row': int(r['header_row'] or 1), 'created_at': r['created_at'],
                 }
                 for r in rows
             ]
@@ -953,9 +1069,11 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             ref_row = _owned_file(conn, req.ref_file_id, user['id']) if req.ref_file_id else None
         finally:
             conn.close()
+        src_hrow = req.header_row if req.header_row is not None else int(src_row['header_row'] or 1)
+        ref_hrow = (req.ref_header_row if req.ref_header_row is not None else int(ref_row['header_row'] or 1)) if ref_row else 1
         try:
-            src_snap = _inspect_uploaded(Path(src_row['stored_path']), req.sheet, req.header_row)
-            ref_snap = _inspect_uploaded(Path(ref_row['stored_path']), req.ref_sheet, req.ref_header_row) if ref_row else None
+            src_snap = _inspect_uploaded(Path(src_row['stored_path']), req.sheet, src_hrow)
+            ref_snap = _inspect_uploaded(Path(ref_row['stored_path']), req.ref_sheet, ref_hrow) if ref_row else None
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f'Không đọc được bảng: {exc}')
 
@@ -996,9 +1114,11 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             conn.close()
         user_out_dir = outputs_dir / str(user['id'])
         user_out_dir.mkdir(parents=True, exist_ok=True)
+        src_hrow = req.header_row if req.header_row is not None else int(src_row['header_row'] or 1)
+        ref_hrow = (req.ref_header_row if req.ref_header_row is not None else int(ref_row['header_row'] or 1)) if ref_row else 1
         try:
-            src_snap = _inspect_uploaded(Path(src_row['stored_path']), req.sheet, req.header_row)
-            ref_snap = _inspect_uploaded(Path(ref_row['stored_path']), req.ref_sheet, req.ref_header_row) if ref_row else None
+            src_snap = _inspect_uploaded(Path(src_row['stored_path']), req.sheet, src_hrow)
+            ref_snap = _inspect_uploaded(Path(ref_row['stored_path']), req.ref_sheet, ref_hrow) if ref_row else None
             preview = excel_app.preview_plan(src_snap, ref_snap, dict(req.plan), output_dir=user_out_dir)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
@@ -1015,8 +1135,8 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                 (
                     user['id'], req.plan.get('action', ''), masked_prompt,
                     req.source_file_id, req.ref_file_id,
-                    json.dumps(dict(req.plan, sheet=req.sheet, header_row=req.header_row,
-                                    ref_sheet=req.ref_sheet, ref_header_row=req.ref_header_row), ensure_ascii=False),
+                    json.dumps(dict(req.plan, sheet=req.sheet, header_row=src_hrow,
+                                    ref_sheet=req.ref_sheet, ref_header_row=ref_hrow), ensure_ascii=False),
                     preview['approval_token'], 'previewed',
                     json.dumps(preview.get('stats', {}), ensure_ascii=False),
                     '', '', _now_iso(),
@@ -1101,7 +1221,6 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         finally:
             conn.close()
         user_out_dir = outputs_dir / str(user['id'])
-        user_out_dir.mkdir(parents=True, exist_ok=True)
         plan = {
             'action': 'dedupe_remove',
             'key': req.key,
@@ -1111,7 +1230,9 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             'keep': req.keep,
         }
         try:
-            preview = excel_app.preview_dedupe_remove(Path(src_row['stored_path']), plan, output_dir=user_out_dir)
+            preview = excel_app.preview_dedupe_remove(
+                Path(src_row['stored_path']), plan, output_dir=user_out_dir, allow_com=False,
+            )
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
@@ -1170,12 +1291,14 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         user_out_dir = outputs_dir / str(user['id'])
         user_out_dir.mkdir(parents=True, exist_ok=True)
         plan_obj = dict(req.plan, action=act)
+        ref_hrow = (req.ref_header_row if req.ref_header_row is not None else int(ref_row['header_row'] or 1)) if ref_row else 1
+        batch_hrows = [req.header_row if req.header_row is not None else int(r['header_row'] or 1) for r in file_rows]
         try:
             file_hashes = [excel_app.file_hash(Path(r['stored_path'])) for r in file_rows]
             ref_hash = excel_app.file_hash(Path(ref_row['stored_path'])) if ref_row else ''
             # Validate reference file is readable upfront for batch verify.
             if ref_row:
-                _inspect_uploaded(Path(ref_row['stored_path']), req.ref_sheet, req.ref_header_row)
+                _inspect_uploaded(Path(ref_row['stored_path']), req.ref_sheet, ref_hrow)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f'Không đọc được file trong batch: {exc}')
 
@@ -1184,8 +1307,8 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             'file_hashes': file_hashes,
             'ref_hash': ref_hash,
             'plan': plan_obj,
-            'sheet': req.sheet, 'header_row': req.header_row,
-            'ref_sheet': req.ref_sheet, 'ref_header_row': req.ref_header_row,
+            'sheet': req.sheet, 'header_row': req.header_row if req.header_row is not None else batch_hrows,
+            'ref_sheet': req.ref_sheet, 'ref_header_row': ref_hrow,
             'output_dir': str(user_out_dir.resolve()),
         }
         approval_token = hashlib.sha256(
@@ -1201,7 +1324,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             'ref_hash': ref_hash,
             'plan': plan_obj,
             'sheet': req.sheet, 'header_row': req.header_row,
-            'ref_sheet': req.ref_sheet, 'ref_header_row': req.ref_header_row,
+            'ref_sheet': req.ref_sheet, 'ref_header_row': ref_hrow,
         }
         masked_prompt = ai_client.PrivacyGuard.anonymize_prompt(
             req.prompt.strip() or f'Batch {act} ({len(file_rows)} file)'
@@ -1295,13 +1418,18 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                         raise HTTPException(status_code=400, detail='Danh sách file batch không hợp lệ.')
                     batch_file_rows = [_owned_file(conn, fid, user['id']) for fid in fids]
                     ref_row = _owned_file(conn, batch_meta['ref_file_id'], user['id']) if batch_meta.get('ref_file_id') else None
+                elif run_row['action'] == 'dedupe_remove':
+                    src_row = _owned_file(conn, run_row['source_file_id'], user['id'])
+                    if _source_ext(src_row['stored_path']) != '.csv':
+                        raise HTTPException(status_code=400, detail='Loại bỏ trùng (F6b) v1 chỉ hỗ trợ file CSV.')
                 else:
                     src_row = _owned_file(conn, run_row['source_file_id'], user['id'])
                     ref_row = _owned_file(conn, run_row['ref_file_id'], user['id']) if run_row['ref_file_id'] else None
+                claim_token = secrets.token_hex(16)
                 claimed = conn.execute(
-                    "UPDATE run_history SET status = 'running', error = '' "
+                    "UPDATE run_history SET status = 'running', error = '', claim_token = ? "
                     "WHERE id = ? AND user_id = ? AND status IN ('previewed', 'failed')",
-                    (req.run_id, user['id']),
+                    (claim_token, req.run_id, user['id']),
                 )
                 if claimed.rowcount != 1:
                     conn.execute('ROLLBACK')
@@ -1315,7 +1443,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             conn.close()
 
         user_out_dir = outputs_dir / str(user['id'])
-        exec_started = time.monotonic()
+        exec_started = _monotonic()
         try:
             user_out_dir.mkdir(parents=True, exist_ok=True)
             if run_row['action'] == 'merge':
@@ -1325,7 +1453,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             elif run_row['action'] == 'dedupe_remove':
                 meta = json.loads(run_row['plan_json'])
                 report = excel_app.execute_dedupe_remove(
-                    Path(src_row['stored_path']), meta, submitted_token, output_dir=user_out_dir,
+                    Path(src_row['stored_path']), meta, submitted_token, output_dir=user_out_dir, allow_com=False,
                 )
             elif run_row['action'] in ('batch_verify', 'batch_scan'):
                 act = batch_meta['batch_action']
@@ -1345,11 +1473,15 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                 per_file = []
                 succeeded = 0
                 failed = 0
+                timed_out = False
                 try:
                     tmp_dir_b.mkdir(parents=True, exist_ok=False)
-                    batch_started = time.monotonic()
+                    batch_started = _monotonic()
                     for idx_b, frow in enumerate(batch_file_rows, 1):
-                        if time.monotonic() - batch_started > BATCH_EXEC_TIMEOUT_SECONDS:
+                        if not _is_claim_active(req.run_id, user['id'], claim_token):
+                            raise _StaleClaimError()
+                        if _monotonic() - batch_started > BATCH_EXEC_TIMEOUT_SECONDS:
+                            timed_out = True
                             failed += 1
                             per_file.append({
                                 'index': idx_b, 'file_id': frow['id'], 'orig_name': frow['orig_name'],
@@ -1358,7 +1490,8 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                             })
                             continue
                         try:
-                            snap = _inspect_uploaded(Path(frow['stored_path']), batch_meta.get('sheet', ''), batch_meta.get('header_row', 1))
+                            frow_hrow = batch_meta['header_row'] if batch_meta.get('header_row') is not None else int(frow['header_row'] or 1)
+                            snap = _inspect_uploaded(Path(frow['stored_path']), batch_meta.get('sheet', ''), frow_hrow)
                             sub_plan = dict(batch_meta['plan'], action=act)
                             sub_pv = excel_app.preview_plan(snap, ref_snap, sub_plan, output_dir=tmp_dir_b, _verify_cache=vcache)
                             sub_rep = excel_app.execute(
@@ -1381,11 +1514,14 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                     b_summary = {
                         'action': f'batch_{act}', 'batch_action': act,
                         'files_processed': len(batch_file_rows), 'succeeded': succeeded, 'failed': failed,
+                        'timed_out': timed_out,
                         'results': per_file,
                     }
                     (tmp_dir_b / 'batch_summary.json').write_text(
                         json.dumps(b_summary, ensure_ascii=False, indent=2), encoding='utf-8',
                     )
+                    if not _is_claim_active(req.run_id, user['id'], claim_token):
+                        raise _StaleClaimError()
                     os.replace(tmp_dir_b, final_dir_b)
                 except BaseException:
                     shutil.rmtree(tmp_dir_b, ignore_errors=True)
@@ -1402,26 +1538,59 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                 ref_header_row = meta.pop('ref_header_row', 1)
                 src_snap = _inspect_uploaded(Path(src_row['stored_path']), sheet, header_row)
                 ref_snap = _inspect_uploaded(Path(ref_row['stored_path']), ref_sheet, ref_header_row) if ref_row else None
+
+                def _ensure_claim() -> None:
+                    if not _is_claim_active(req.run_id, user['id'], claim_token):
+                        raise _StaleClaimError()
+
+                _ensure_claim()
                 if meta.get('action') in HEADLESS_WORKBOOK_ACTIONS:
                     report = _execute_workbook_headless(
                         src_snap, ref_snap, meta,
                         output_dir=user_out_dir, approval_token=submitted_token,
+                        check_claim=_ensure_claim,
                     )
                 else:
                     report = excel_app.execute(
                         src_snap, ref_snap, meta,
                         output_dir=user_out_dir, approval_token=submitted_token,
                     )
+            if report.get('report_error'):
+                _remove_output_artifacts(str(report.get('output') or report.get('output_path') or ''), user_out_dir)
+                raise RuntimeError(str(report['report_error']))
+        except _StaleClaimError:
+            c_chk = db_conn()
+            try:
+                cur_row = c_chk.execute(
+                    'SELECT 1 FROM run_history WHERE id = ? AND user_id = ?',
+                    (req.run_id, user['id']),
+                ).fetchone()
+            finally:
+                c_chk.close()
+            if not cur_row:
+                raise HTTPException(status_code=404, detail='Phiên chạy đã bị xóa trong lúc thực thi.')
+            raise HTTPException(status_code=409, detail='Lượt chạy cũ đã hết hiệu lực và không được ghi đè kết quả mới.')
         except Exception as exc:
+            row_exists_err = True
             conn = db_conn()
             try:
-                conn.execute(
-                    "UPDATE run_history SET status = 'failed', error = ? WHERE id = ? AND user_id = ? AND status = 'running'",
-                    (str(exc), req.run_id, user['id']),
+                cur = conn.execute(
+                    "UPDATE run_history SET status = 'failed', error = ?, claim_token = '' "
+                    "WHERE id = ? AND user_id = ? AND status = 'running' AND claim_token = ?",
+                    (str(exc), req.run_id, user['id'], claim_token),
                 )
+                if cur.rowcount != 1:
+                    row_exists_err = conn.execute(
+                        'SELECT 1 FROM run_history WHERE id = ? AND user_id = ?',
+                        (req.run_id, user['id']),
+                    ).fetchone() is not None
                 conn.commit()
             finally:
                 conn.close()
+            if cur.rowcount != 1:
+                if not row_exists_err:
+                    raise HTTPException(status_code=404, detail='Phiên chạy đã bị xóa trong lúc thực thi.')
+                raise HTTPException(status_code=409, detail='Lượt chạy cũ đã hết hiệu lực sau khi có phiên mới hơn.')
             raise HTTPException(status_code=400, detail=str(exc))
 
         out_path = str(report.get('output') or report.get('output_path') or '')
@@ -1430,23 +1599,50 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             for k in ('rows_removed', 'groups_resolved', 'groups_unresolved', 'source_unchanged')
             if k in report
         }
-        conn = db_conn()
+        committed = False
+        row_exists = True
+        committed_out = ''
+        conn = db_conn(isolation_level=None)
         try:
-            conn.execute(
-                "UPDATE run_history SET status = 'completed', stats_json = ?, output_path = ?, error = '' "
-                "WHERE id = ? AND user_id = ? AND status = 'running'",
-                (json.dumps(stats, ensure_ascii=False), out_path, req.run_id, user['id']),
-            )
-            conn.commit()
+            conn.execute('BEGIN IMMEDIATE')
+            try:
+                cur = conn.execute(
+                    "UPDATE run_history SET status = 'completed', stats_json = ?, output_path = ?, error = '', claim_token = '' "
+                    "WHERE id = ? AND user_id = ? AND status = 'running' AND claim_token = ?",
+                    (json.dumps(stats, ensure_ascii=False), out_path, req.run_id, user['id'], claim_token),
+                )
+                if cur.rowcount == 1:
+                    committed = True
+                else:
+                    cur_row = conn.execute(
+                        'SELECT output_path FROM run_history WHERE id = ? AND user_id = ?',
+                        (req.run_id, user['id']),
+                    ).fetchone()
+                    row_exists = cur_row is not None
+                    committed_out = (cur_row['output_path'] or '') if cur_row else ''
+                conn.execute('COMMIT')
+            except BaseException:
+                if conn.in_transaction:
+                    conn.execute('ROLLBACK')
+                raise
+        except BaseException:
+            _remove_output_artifacts(out_path, user_out_dir)
+            raise
         finally:
             conn.close()
+        if not committed:
+            if out_path and (not committed_out or Path(out_path).resolve() != Path(committed_out).resolve()):
+                _remove_output_artifacts(out_path, user_out_dir)
+            if not row_exists:
+                raise HTTPException(status_code=404, detail='Phiên chạy đã bị xóa trong lúc thực thi.')
+            raise HTTPException(status_code=409, detail='Lượt chạy cũ đã hết hiệu lực và không được ghi đè kết quả mới.')
         return {
             'run_id': req.run_id,
             'status': 'completed',
             'output_path': Path(out_path).name if out_path else '',
             'stats': stats,
             'replayed': False,
-            'duration_ms': round((time.monotonic() - exec_started) * 1000, 1),
+            'duration_ms': round((_monotonic() - exec_started) * 1000, 1),
         }
 
     @api.get('/api/runs')
@@ -1454,8 +1650,12 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         conn = db_conn()
         try:
             rows = conn.execute(
-                'SELECT id, action, prompt_masked, status, stats_json, output_path, error, created_at '
-                'FROM run_history WHERE user_id = ? ORDER BY id DESC LIMIT 100',
+                'SELECT r.id, r.action, r.prompt_masked, r.status, r.stats_json, '
+                'r.output_path, r.error, r.created_at, '
+                'f.stored_path AS source_stored_path '
+                'FROM run_history r '
+                'LEFT JOIN uploaded_files f ON f.id = r.source_file_id AND f.user_id = r.user_id '
+                'WHERE r.user_id = ? ORDER BY r.id DESC LIMIT 100',
                 (user['id'],),
             ).fetchall()
         finally:
@@ -1466,6 +1666,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                     'id': r['id'], 'action': r['action'], 'prompt_masked': r['prompt_masked'],
                     'status': r['status'], 'stats': json.loads(r['stats_json']),
                     'has_output': bool(r['output_path']), 'error': r['error'], 'created_at': r['created_at'],
+                    'source_ext': _source_ext(r['source_stored_path']),
                 }
                 for r in rows
             ]
@@ -1476,9 +1677,12 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         conn = db_conn()
         try:
             row = conn.execute(
-                'SELECT id, action, prompt_masked, source_file_id, ref_file_id, plan_json, '
-                'status, stats_json, output_path, error, created_at '
-                'FROM run_history WHERE id = ? AND user_id = ?',
+                'SELECT r.id, r.action, r.prompt_masked, r.source_file_id, r.ref_file_id, r.plan_json, '
+                'r.approval_token, r.status, r.stats_json, r.output_path, r.error, r.created_at, '
+                'f.stored_path AS source_stored_path '
+                'FROM run_history r '
+                'LEFT JOIN uploaded_files f ON f.id = r.source_file_id AND f.user_id = r.user_id '
+                'WHERE r.id = ? AND r.user_id = ?',
                 (run_id, user['id']),
             ).fetchone()
         finally:
@@ -1517,11 +1721,12 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                         except (OSError, ValueError):
                             pass
                         break
-        return {
+        detail = {
             'id': row['id'],
             'action': row['action'],
             'prompt_masked': row['prompt_masked'],
             'source_file_id': row['source_file_id'],
+            'source_ext': _source_ext(row['source_stored_path']),
             'ref_file_id': row['ref_file_id'],
             'plan': safe_plan,
             'status': row['status'],
@@ -1531,6 +1736,9 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             'created_at': row['created_at'],
             'report': report_detail,
         }
+        if row['status'] in ('previewed', 'failed'):
+            detail['approval_token'] = row['approval_token']
+        return detail
 
     @api.delete('/api/runs/{run_id}')
     def delete_run(run_id: int, user: dict = Depends(require_user)):
@@ -1555,16 +1763,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         finally:
             conn.close()
         if row['output_path']:
-            user_out_root = (outputs_dir / str(user['id'])).resolve()
-            target = Path(row['output_path']).resolve()
-            if user_out_root in target.parents:
-                if target.is_dir():
-                    shutil.rmtree(target, ignore_errors=True)
-                else:
-                    target.unlink(missing_ok=True)
-                for twin in (target.with_suffix('.json'), target.with_name(target.stem + '_report.json')):
-                    if user_out_root in twin.resolve().parents:
-                        twin.unlink(missing_ok=True)
+            _remove_output_artifacts(row['output_path'], outputs_dir / str(user['id']))
         return {'ok': True, 'deleted_id': run_id}
 
     @api.get('/api/stats')
@@ -1924,7 +2123,7 @@ _WEB_UI_HTML = """<!doctype html>
 </div>
 
 <script>
-let hasUsers = true, lastPreview = null, execBusy = false, loadedTemplates = [], loadedFiles = [], activeF6b = null, currentUser = null;
+let hasUsers = true, lastPreview = null, execBusy = false, loadedRuns = [], runsPollTimer = null, wasAnyRunning = false, loadedTemplates = [], loadedFiles = [], activeF6b = null, currentUser = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(url, opts={}) {
   const { timeoutMs = 30000, ...fetchOpts } = opts;
@@ -1933,11 +2132,17 @@ async function api(url, opts={}) {
   try {
     const r = await fetch(url, { credentials: 'same-origin', signal: ctrl.signal, ...fetchOpts });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.detail || r.statusText);
+    if (!r.ok) {
+      const err = new Error(data.detail || r.statusText);
+      err.status = r.status;
+      throw err;
+    }
     return data;
   } catch (e) {
     if (e && e.name === 'AbortError') {
-      throw new Error(`Hết thời gian chờ phản hồi (${Math.round(timeoutMs / 1000)}s). Hãy kiểm tra lại tab Lịch sử chạy.`);
+      const ab = new Error(`Hết thời gian chờ phản hồi (${Math.round(timeoutMs / 1000)}s). Phiên có thể vẫn đang chạy trên server — hãy xem tab Lịch sử chạy.`);
+      ab.code = 'TIMEOUT';
+      throw ab;
     }
     throw e;
   } finally {
@@ -1975,6 +2180,9 @@ function onAuthed(user) {
   refreshAll();
 }
 async function logout() {
+  execBusy = false;
+  wasAnyRunning = false;
+  if (runsPollTimer) { clearTimeout(runsPollTimer); runsPollTimer = null; }
   await api('/api/auth/logout', { method:'POST' });
   location.reload();
 }
@@ -2013,9 +2221,13 @@ function syncFileMeta() {
   const ref = loadedFiles.find(f => Number(f.id) === refId);
   _fillSheets('srcSheet', src);
   _fillSheets('refSheet', ref);
+  const sh = document.getElementById('srcHeader'), rh = document.getElementById('refHeader');
+  if (sh) sh.value = Number((src && src.header_row) || 1);
+  if (rh) rh.value = Number((ref && ref.header_row) || 1);
   const meta = document.getElementById('srcMeta');
   if (meta) {
-    meta.textContent = src ? `Cột nguồn (${(src.headers || []).length}): ${(src.headers || []).join(', ')}` : '';
+    const hInfo = src && Number(src.header_row || 1) > 1 ? ` · dòng tiêu đề ${Number(src.header_row)}` : '';
+    meta.textContent = src ? `Cột nguồn (${(src.headers || []).length}${hInfo}): ${(src.headers || []).join(', ')}` : '';
   }
 }
 async function loadFiles() {
@@ -2138,28 +2350,77 @@ async function previewBatch(action) {
     await Promise.all([loadRuns(), loadStats()]);
   } catch (e) { document.getElementById('jobMsg').textContent = `Lỗi batch ${action}: ` + e.message; }
 }
+function syncExecBtn() {
+  const btn = document.getElementById('execBtn');
+  if (!btn) return;
+  if (execBusy) {
+    btn.disabled = true;
+    btn.textContent = 'Đang thực thi...';
+    return;
+  }
+  const cur = lastPreview ? loadedRuns.find(r => Number(r.id) === Number(lastPreview.run_id)) : null;
+  if (cur && cur.status === 'running') {
+    btn.disabled = true;
+    btn.textContent = `Run #${Number(cur.id)} đang chạy...`;
+  } else if (cur && cur.status === 'completed') {
+    btn.disabled = false;
+    btn.textContent = 'Xem lại kết quả (đã hoàn tất)';
+  } else if (cur && cur.status === 'failed') {
+    btn.disabled = false;
+    btn.textContent = 'Thử lại theo token';
+  } else {
+    btn.disabled = false;
+    btn.textContent = 'Thực thi theo token';
+  }
+}
 async function executeJob() {
   if (!lastPreview) return alert('Hãy bấm Xem trước trước.');
   if (execBusy) return;
+  const target = { run_id: lastPreview.run_id, approval_token: lastPreview.approval_token };
+  const cur = loadedRuns.find(r => Number(r.id) === Number(target.run_id));
+  if (cur && cur.status === 'running') {
+    document.getElementById('jobMsg').textContent = `Run #${Number(target.run_id)} đang chạy trên server. Vui lòng chờ tự động cập nhật.`;
+    syncExecBtn();
+    return;
+  }
   execBusy = true;
-  const btn = document.getElementById('execBtn');
-  if (btn) { btn.disabled = true; btn.textContent = 'Đang thực thi...'; }
-  document.getElementById('jobMsg').textContent = `Đang thực thi Run #${lastPreview.run_id}...`;
+  syncExecBtn();
+  document.getElementById('jobMsg').textContent = `Đang thực thi Run #${Number(target.run_id)}...`;
   try {
     const res = await api('/api/jobs/execute', {
       method:'POST', headers:{'Content-Type':'application/json'}, timeoutMs: 120000,
-      body: JSON.stringify({ run_id: lastPreview.run_id, approval_token: lastPreview.approval_token })
+      body: JSON.stringify({ run_id: target.run_id, approval_token: target.approval_token })
     });
-    document.getElementById('jobMsg').textContent = res.replayed
-      ? `Run #${res.run_id} đã hoàn tất trước đó (dùng lại kết quả): ${res.output_path}`
-      : `Hoàn tất Run #${res.run_id}: ${res.output_path}`;
+    if (!lastPreview || Number(lastPreview.run_id) === Number(target.run_id)) {
+      const st = res.stats || {};
+      const batchNote = (typeof st.files_processed === 'number' && st.failed > 0)
+        ? ` (${Number(st.succeeded || 0)}/${Number(st.files_processed)} OK, ${Number(st.failed)} lỗi/quá hạn)`
+        : '';
+      document.getElementById('jobMsg').textContent = res.replayed
+        ? `Run #${Number(res.run_id)} đã hoàn tất trước đó (dùng lại kết quả): ${res.output_path}${batchNote}`
+        : `Hoàn tất Run #${Number(res.run_id)}: ${res.output_path}${batchNote}`;
+    }
     await Promise.all([loadRuns(), loadStats()]);
   } catch (e) {
-    document.getElementById('jobMsg').textContent = 'Lỗi thực thi: ' + e.message;
+    if (!lastPreview || Number(lastPreview.run_id) === Number(target.run_id)) {
+      if (e && (e.code === 'TIMEOUT' || e.status === 409)) {
+        document.getElementById('jobMsg').textContent = `Run #${Number(target.run_id)}: ${e.message} Đang tự động theo dõi trạng thái...`;
+      } else {
+        document.getElementById('jobMsg').textContent = 'Lỗi thực thi: ' + e.message;
+      }
+    }
     await Promise.all([loadRuns().catch(() => {}), loadStats().catch(() => {})]);
+    if (e && (e.code === 'TIMEOUT' || e.status === 409) && (!lastPreview || Number(lastPreview.run_id) === Number(target.run_id))) {
+      const after = loadedRuns.find(r => Number(r.id) === Number(target.run_id));
+      if (after && after.status === 'completed') {
+        document.getElementById('jobMsg').textContent = `Run #${Number(after.id)} đã hoàn tất trên server.`;
+      } else if (after && after.status === 'failed') {
+        document.getElementById('jobMsg').textContent = `Run #${Number(after.id)} thất bại: ${after.error || 'Có thể thử lại.'}`;
+      }
+    }
   } finally {
     execBusy = false;
-    if (btn) { btn.disabled = false; btn.textContent = 'Thực thi theo token'; }
+    syncExecBtn();
   }
 }
 async function saveAsTemplate() {
@@ -2172,15 +2433,84 @@ async function saveAsTemplate() {
 }
 async function loadRuns() {
   const res = await api('/api/runs');
-  const rows = res.runs.map(r => {
+  loadedRuns = res.runs || [];
+  const hasRunning = loadedRuns.some(r => r.status === 'running');
+  const rows = loadedRuns.map(r => {
     const csvActs = ['verify','scan','dedupe','merge','dedupe_remove'];
     const xlsxLink = (r.has_output && csvActs.includes(r.action)) ? ` · <a href="/api/runs/${Number(r.id)}/download?format=xlsx">XLSX</a>` : '';
-    const dl = r.has_output ? `<a href="/api/runs/${Number(r.id)}/download">Tải về</a>${xlsxLink} · <a href="/api/runs/${Number(r.id)}/report.pdf">PDF</a>` : esc(r.error || '');
-    const f6b = (r.action === 'dedupe' && r.status === 'completed') ? ` <button class="sec" style="padding:4px 8px;font-size:12px;" onclick="openF6b(${Number(r.id)})">Loại trùng (F6b)</button>` : '';
+    const isBatch = r.action === 'batch_verify' || r.action === 'batch_scan';
+    const batchBadge = (isBatch && r.status === 'completed' && r.stats && typeof r.stats.files_processed === 'number')
+      ? ` (${Number(r.stats.succeeded || 0)}/${Number(r.stats.files_processed)} OK${Number(r.stats.failed || 0) > 0 ? `, ${Number(r.stats.failed)} lỗi` : ''})`
+      : '';
+    const statusLabel = r.status === 'running'
+      ? '<span style="color:#b45309;font-weight:600;">running (đang xử lý...)</span>'
+      : `${esc(r.status)}${esc(batchBadge)}`;
+    const dl = r.status === 'running'
+      ? '<span style="color:#64748b;">Đang chạy trên server (tự động cập nhật)...</span>'
+      : (r.has_output ? `<a href="/api/runs/${Number(r.id)}/download">Tải về</a>${xlsxLink} · <a href="/api/runs/${Number(r.id)}/report.pdf">PDF</a>` : esc(r.error || ''));
+    const detBtn = (isBatch && r.status === 'completed')
+      ? ` <button class="sec" style="padding:4px 8px;font-size:12px;" onclick="viewRunDetail(${Number(r.id)})">Chi tiết</button>`
+      : '';
+    const retryBtn = (r.status === 'failed' || r.status === 'previewed')
+      ? ` <button class="sec" style="padding:4px 8px;font-size:12px;" onclick="retryRun(${Number(r.id)})">${r.status === 'failed' ? 'Thử lại' : 'Thực thi'}</button>`
+      : '';
+    const srcExt = String(r.source_ext || '').toLowerCase();
+    const f6b = (r.action === 'dedupe' && r.status === 'completed')
+      ? (srcExt === '.csv'
+        ? ` <button class="sec" style="padding:4px 8px;font-size:12px;" onclick="openF6b(${Number(r.id)})">Loại trùng (F6b)</button>`
+        : (srcExt
+          ? ` <button class="sec" disabled title="Loại trùng (F6b) chỉ hỗ trợ file CSV" style="padding:4px 8px;font-size:12px;opacity:.55;cursor:not-allowed;">Loại trùng (F6b · chỉ CSV)</button>`
+          : ''))
+      : '';
     const del = r.status !== 'running' ? ` <button class="danger" onclick="delRun(${Number(r.id)})">Xóa</button>` : '';
-    return `<tr><td>#${Number(r.id)}</td><td>${esc(r.action)}</td><td>${esc(r.status)}</td><td>${esc(r.prompt_masked)}</td><td>${dl}${f6b}${del}</td></tr>`;
+    return `<tr><td>#${Number(r.id)}</td><td>${esc(r.action)}</td><td>${statusLabel}</td><td>${esc(r.prompt_masked)}</td><td>${dl}${detBtn}${retryBtn}${f6b}${del}</td></tr>`;
   }).join('');
-  document.getElementById('tab-runs').innerHTML = `<table><tr><th>ID</th><th>Thao tác</th><th>Trạng thái</th><th>Prompt (đã che PII)</th><th>Kết quả</th></tr>${rows}</table>`;
+  const bar = `<div class="row" style="margin-bottom:8px;justify-content:space-between;align-items:center;"><div style="font-size:12px;color:#475569;">${hasRunning ? 'Có phiên đang chạy trên server — tự động cập nhật mỗi 2 giây.' : 'Lịch sử phiên chạy (SQLite).'}</div><button class="sec" style="padding:5px 10px;font-size:12px;" onclick="loadRuns()">Làm mới</button></div>`;
+  document.getElementById('tab-runs').innerHTML = `${bar}<table><tr><th>ID</th><th>Thao tác</th><th>Trạng thái</th><th>Prompt (đã che PII)</th><th>Kết quả</th></tr>${rows}</table>`;
+  if (runsPollTimer) { clearTimeout(runsPollTimer); runsPollTimer = null; }
+  if (hasRunning) {
+    runsPollTimer = setTimeout(() => { loadRuns().catch(() => {}); }, 2000);
+  } else if (wasAnyRunning) {
+    loadStats();
+    if (lastPreview) {
+      const done = loadedRuns.find(r => Number(r.id) === Number(lastPreview.run_id));
+      if (done && done.status === 'completed') {
+        document.getElementById('jobMsg').textContent = `Run #${Number(done.id)} đã hoàn tất trên server.`;
+      } else if (done && done.status === 'failed') {
+        document.getElementById('jobMsg').textContent = `Run #${Number(done.id)} thất bại: ${done.error || 'Có thể thử lại.'}`;
+      }
+    }
+  }
+  wasAnyRunning = hasRunning;
+  syncExecBtn();
+}
+async function retryRun(id) {
+  if (execBusy) return;
+  try {
+    const d = await api('/api/runs/' + Number(id));
+    if (!d.approval_token) {
+      document.getElementById('jobMsg').textContent = `Run #${Number(id)} hiện ở trạng thái ${d.status}; không thể chạy lại.`;
+      await loadRuns();
+      return;
+    }
+    lastPreview = { run_id: d.id, approval_token: d.approval_token };
+    document.getElementById('tokenBox').textContent = `Run #${Number(d.id)} (${d.action}) · Approval token: ${d.approval_token}`;
+    await executeJob();
+  } catch (e) {
+    document.getElementById('jobMsg').textContent = 'Lỗi thử lại phiên: ' + e.message;
+    await loadRuns().catch(() => {});
+  }
+}
+async function viewRunDetail(id) {
+  const box = document.getElementById('f6bBox');
+  try {
+    const d = await api('/api/runs/' + Number(id));
+    const items = (d.report && Array.isArray(d.report.results)) ? d.report.results : [];
+    const lines = items.map(it => `<tr><td>#${Number(it.index || 0)}</td><td>${esc(it.orig_name)}</td><td>${esc(it.status)}</td><td>${esc(it.error || it.output_file || '')}</td></tr>`).join('');
+    box.classList.remove('hidden');
+    box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;"><b>Chi tiết Run #${Number(id)} (${esc(d.action)} · ${esc(d.status)})</b><button class="danger" onclick="document.getElementById('f6bBox').classList.add('hidden')">Đóng</button></div>`
+      + (lines ? `<table style="margin-top:8px;"><tr><th>#</th><th>File</th><th>Trạng thái</th><th>Kết quả / Lỗi</th></tr>${lines}</table>` : `<div class="msg">${esc(d.error || 'Không có chi tiết bổ sung.')}</div>`);
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi xem chi tiết: ' + e.message; }
 }
 async function delRun(id) {
   try {
@@ -2192,13 +2522,24 @@ async function openF6b(runId) {
   const box = document.getElementById('f6bBox');
   try {
     const d = await api('/api/runs/' + Number(runId));
+    const srcExt = String(d.source_ext || '').toLowerCase();
+    if (srcExt !== '.csv') {
+      activeF6b = null;
+      const reason = srcExt
+        ? `Run #${Number(runId)} dùng tệp ${srcExt}; loại trùng (F6b) chỉ hỗ trợ file CSV.`
+        : `Run #${Number(runId)} thiếu thông tin định dạng tệp nguồn; không thể mở loại trùng (F6b).`;
+      box.classList.remove('hidden');
+      box.textContent = reason;
+      document.getElementById('jobMsg').textContent = reason;
+      return;
+    }
     const groups = (d.report && Array.isArray(d.report.groups)) ? d.report.groups : [];
     if (!groups.length) {
       box.classList.remove('hidden');
       box.textContent = `Run #${Number(runId)} không có nhóm nghi trùng nào để loại bỏ.`;
       return;
     }
-    activeF6b = { run_id: d.id, source_file_id: d.source_file_id, plan: d.plan || {}, groups };
+    activeF6b = { run_id: d.id, source_file_id: d.source_file_id, source_ext: srcExt, plan: d.plan || {}, groups };
     const items = groups.map((g, gi) => {
       const radios = (g.rows || []).map((rn, ri) => `<label style="display:inline-block;margin-right:10px;font-weight:400;"><input type="radio" name="f6b_g_${gi}" value="${Number(rn)}" ${ri === 0 ? 'checked' : ''} style="width:auto;" /> Giữ dòng ${Number(rn)}</label>`).join('');
       const skip = `<label style="display:inline-block;font-weight:400;color:#64748b;"><input type="radio" name="f6b_g_${gi}" value="" style="width:auto;" /> Bỏ qua</label>`;
@@ -2210,6 +2551,12 @@ async function openF6b(runId) {
 }
 async function previewDedupeRemove() {
   if (!activeF6b) return;
+  if (activeF6b.source_ext !== '.csv') {
+    document.getElementById('jobMsg').textContent = activeF6b.source_ext
+      ? 'Loại trùng (F6b) chỉ hỗ trợ file CSV.'
+      : 'Thiếu thông tin tệp nguồn CSV; không thể xem trước F6b.';
+    return;
+  }
   const keep = {};
   activeF6b.groups.forEach((g, gi) => {
     const sel = document.querySelector(`input[name="f6b_g_${gi}"]:checked`);
@@ -2292,6 +2639,9 @@ function showTab(name, btn) {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
 }
+window.addEventListener('beforeunload', e => {
+  if (execBusy || wasAnyRunning) { e.preventDefault(); e.returnValue = ''; }
+});
 boot();
 </script>
 </body>
