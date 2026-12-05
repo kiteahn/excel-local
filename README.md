@@ -1,9 +1,10 @@
-# Excel Local Lazy (v1.9)
+# Excel Local Lazy (v2.0)
 
-Ứng dụng Windows xử lý bảng tính cục bộ gồm hai chế độ dùng chung lõi [app.py](app.py):
+Ứng dụng Windows xử lý bảng tính cục bộ theo hướng **Web-first Local Product** trên một lõi Python duy nhất ([app.py](app.py)):
 
-- **Desktop GUI/CLI (`app.py`, 100% Python Standard Library):** giao diện Tk + đối soát độc lập bằng native Microsoft Excel Desktop (COM) và Smart Multi-Model Router (mặc định **Ollama Local**, tùy chọn bật cloud Gemini/Groq/OpenAI).
-- **Local Workspace Server (`local_server.py` + `web_ui.html`):** máy chủ web cục bộ FastAPI + SQLite + xác thực `scrypt` + cô lập tài khoản, chạy chế độ **headless (`allow_com=False`)** không gọi Excel COM ngầm, quản lý qua `server.ps1`.
+- **Local Workspace Server — Giao diện chính (`Mo-Web-App.cmd` / `local_server.py` + `web_ui.html`):** máy chủ web cục bộ FastAPI + SQLite + xác thực `scrypt` + cô lập tài khoản, chạy chế độ **headless (`allow_com=False`)** không phụ thuộc Excel COM, có trình dựng kế hoạch trực quan (không cần gõ JSON), tải nhiều tệp, bảng xem trước, xuất CSV/`?format=xlsx`/PDF an toàn và quản lý qua `server.ps1`.
+- **Desktop GUI/CLI — Chế độ bảo trì (`app.py`, 100% Python Standard Library):** giao diện Tk + đối soát độc lập bằng native Microsoft Excel Desktop (COM) dành cho các ca cần Excel Desktop tính lại công thức gốc.
+- **Rust sidecar tùy chọn (`rust-core/`):** tăng tốc kiểm chứng đối chiếu CSV (`verify_csv`); nhánh thử nghiệm port 1:1 `rust-app/` tạm đóng băng để tập trung nguồn lực vào 1 lõi duy nhất.
 
 Người dùng tự chọn động cơ AI: chế độ cục bộ (heuristic/Ollama) không gửi gì ra ngoài; chế độ cloud gửi **tên cột và câu yêu cầu đã qua bước che PII bằng regex** tới nhà cung cấp đã chọn — không gửi dữ liệu hàng (xem mục "Bảo mật & quyền riêng tư" để biết giới hạn).
 
@@ -45,7 +46,7 @@ Chạy một lần `Tao-Shortcut.bat` để tạo biểu tượng **Excel Local 
 | Xem trước và chấp nhận | Dự kiến tính trong RAM; thay đổi file, dữ liệu, cột, PDF hoặc thư mục đầu ra làm mất hiệu lực bản chấp nhận |
 | Xuất bản | Sau khi chấp nhận và đối soát: workbook XLSX mới (hoặc báo cáo CSV + JSON nguyên tử), biên bản `output_sha256`, xuất `?format=xlsx` an toàn không công thức và báo cáo PDF tùy chọn |
 
-## Chạy Local Workspace Server (`local_server.py`)
+## Chạy nhanh Local Workspace Server (`Mo-Web-App.cmd` / `server.ps1`)
 
 Cài phụ thuộc một lần (chỉ cần cho chế độ server; Desktop không cần):
 
@@ -53,7 +54,9 @@ Cài phụ thuộc một lần (chỉ cần cho chế độ server; Desktop khô
 python -m pip install -r requirements-server.txt
 ```
 
-Dùng `server.ps1` (PowerShell 5.1) để vận hành ổn định, luôn khóa `--data-dir` về `server_data/` và `TEMP`/`TMP` về `.work/`:
+**Mở 1-click:** nhấp đúp `Mo-Web-App.cmd` để tự bật server nền, kiểm `/api/health` và mở trình duyệt tại `http://127.0.0.1:8787`.
+
+Hoặc quản lý chi tiết bằng `server.ps1` (PowerShell 5.1, luôn khóa `--data-dir` về `server_data/` và `TEMP`/`TMP` về `.work/`):
 
 ```powershell
 powershell -NoProfile -File .\server.ps1 start        # Bật server nền tại http://127.0.0.1:8787 và kiểm /api/health
@@ -64,7 +67,17 @@ powershell -NoProfile -File .\server.ps1 backup       # Sao lưu online SQLite (
 powershell -NoProfile -File .\server.ps1 cleanup      # Chạy khô liệt kê rác tmp/outputs quá 14 ngày (thêm -Apply để xóa)
 ```
 
-Mở trình duyệt tại `http://127.0.0.1:8787`. Lần đầu trên DB trống, tạo tài khoản admin qua màn hình bootstrap. Toàn bộ dữ liệu upload, lịch sử chạy và kết quả nằm 100% cục bộ trong `server_data/` (được loại trừ khỏi git). Mọi phiên ghi trên server dùng `BEGIN IMMEDIATE` + `claim_token` chống ghi đè đồng thời và chạy headless `allow_com=False`.
+**Dùng thử trong 2 phút:**
+1. Mở `http://127.0.0.1:8787` và tạo tài khoản Admin đầu tiên trên màn hình khởi tạo.
+2. Chọn 1 hoặc nhiều tệp mẫu trong `examples/` (hoặc tệp `.csv`/`.xlsx` của bạn) rồi bấm **Tải lên** (tệp có dòng tiêu đề/banner tự động nhận đúng dòng tiêu đề).
+3. Chọn thao tác và cột ngay trên **Trình dựng kế hoạch trực quan** (hoặc gõ yêu cầu tiếng Việt rồi bấm **AI đề xuất cục bộ**), bấm **Xem trước & Cấp token**, kiểm bảng xem trước rồi bấm **Thực thi theo token** và tải CSV / XLSX / PDF.
+
+**Xử lý sự cố thường gặp:**
+- *Trùng cổng 8787:* chạy `powershell -NoProfile -File .\server.ps1 start -Port 8788` và mở `http://127.0.0.1:8788`.
+- *Sao lưu / khôi phục dữ liệu:* chạy `server.ps1 backup` (tạo bản sao trong `server_data\backups\`); để khôi phục, chạy `server.ps1 stop`, thay `server_data\excel_server.db` bằng tệp sao lưu rồi chạy `server.ps1 start`.
+- *Cần đặt lại tài khoản local:* chỉ làm khi chưa có dữ liệu cần giữ — dừng server, sao lưu rồi di chuyển `server_data\excel_server.db`, khởi động lại để hiện màn hình bootstrap Admin.
+
+Toàn bộ dữ liệu upload, lịch sử chạy và kết quả nằm 100% cục bộ trong `server_data/` (được loại trừ khỏi git). Mọi phiên ghi trên server dùng `BEGIN IMMEDIATE` + `claim_token` chống ghi đè đồng thời, cache snapshot kiểm tra SHA-256 trực tiếp trên đĩa và chạy headless `allow_com=False`.
 
 Sheet nguồn trong XLSX vẫn nằm trong workbook kết quả. Sheet kết quả chứa ảnh chụp giá trị đã tính lại; các công thức nguồn vẫn được giữ tại sheet gốc. Công thức đối chiếu/tổng hợp mới tham chiếu dữ liệu nội bộ của workbook kết quả. Tác vụ không cập nhật tự động từ một file danh mục đã đổi: nạp lại dữ liệu rồi chạy tác vụ mới.
 
@@ -106,18 +119,17 @@ Máy đã kiểm tra: RAM khoảng 16 GB, i5-12450H, RTX 2050 VRAM 4 GB, Excel M
 Danh sách các suite offline (không cần Excel, 100% stdlib) được quản lý tập trung tại `tests_offline.txt` và dùng chung cho cả `run_all_tests.ps1` lẫn `.github/workflows/tests.yml`:
 
 ```powershell
-powershell -NoProfile -File .\run_all_tests.ps1 -SkipExcel   # Nhóm 1 (47 suite offline + benchmark + secret_scan) + Nhóm 2 (Windows DPAPI) + Nhóm 2b (test_local_server.py)
-powershell -NoProfile -File .\run_all_tests.ps1              # Chạy đủ cả Nhóm 3 (Excel Desktop COM + GUI), kiểm tra examples/ sạch và Excel mồ côi
-powershell -NoProfile -File .\run_all_tests.ps1 -Only local_server  # Chạy chọn lọc theo tên suite hoặc nhóm
-python -X utf8 test_local_server.py                          # 81 check tích hợp & bảo mật Local Server (auth, IDOR, F2a/F2b/F4/F6/F6b, PDF, XLSX, claim fencing, web_ui.html)
-python -X utf8 test_cto_m1_edges.py                          # 23 check điều kiện biên M1 + ghi nguyên tử CSV/JSON (verify/scan/dedupe/split)
-python -X utf8 test_csv_delimiter.py                         # 14 check CSV dấu ';', BOM, dấu phẩy thập phân, ô trích dẫn >8192 ký tự
-python -X utf8 test_dialect_propagation.py                   # 10 check parity F1 dialect Python <-> Rust sidecar (gồm DP-09)
-python -X utf8 test_rust_engine.py                           # 13 check Rust sidecar batch verify & cô lập lỗi
-python -X utf8 secret_scan.py                                # Quét mẫu bí mật trên cây làm việc + lịch sử git (không gọi mạng)
+powershell -NoProfile -File .\run_all_tests.ps1 -SkipExcel -SkipBenchmark  # 52 suite: 47 offline + secret_scan --working-tree + 2 Windows DPAPI + test_local_server.py + test_server_ps1.ps1
+powershell -NoProfile -File .\run_all_tests.ps1                            # Chạy đủ cả Nhóm 3 (Excel Desktop COM + GUI), kiểm tra examples/ sạch và Excel mồ côi
+powershell -NoProfile -File .\run_all_tests.ps1 -Only local_server         # Chạy chọn lọc theo tên suite hoặc nhóm
+python -X utf8 test_local_server.py                                        # 83 check tích hợp & bảo mật Local Server (auth, IDOR, F2a/F2b/F4/F6/F6b, PDF, XLSX, claim fencing, cache SHA-256, web_ui.html)
+powershell -NoProfile -File .\test_server_ps1.ps1                          # 7 check tự động cho server.ps1 (status/start/backup/cleanup/stop trên cổng tạm)
+python -X utf8 qa/server_soak.py                                           # Kiểm thử tải/đồng thời Local Server (CSV 20k dòng, XLSX 10k dòng, batch 25 file, 4 luồng, phục hồi crash)
+python -X utf8 test_cto_m1_edges.py                                        # 23 check điều kiện biên M1 + ghi nguyên tử CSV/JSON (verify/scan/dedupe/split)
+python -X utf8 secret_scan.py --working-tree                               # Quét mẫu bí mật cây làm việc (chạy không tham số để quét cả lịch sử git)
 ```
 
-`run_all_tests.ps1` chia 4 nhóm rõ ràng: **1-offline** (đọc từ `tests_offline.txt` + `benchmark_python_stages.py` + `secret_scan.py`), **2-windows** (`test_router.py`, `test_security_privacy.py` với DPAPI thật), **2b-server** (`test_local_server.py`), và **3-excel** (tất cả test gọi Excel Desktop COM/GUI như `test_headers.py`, `test_single_file_filter.py`, `test_diverse_scenarios_e2e.py`, `test_batch_processing.py`, `test_app.py --integration`, `test_real_excel_v16.py`...). Script trả exit code 1 nếu có suite lỗi, nếu `examples/` bị sửa đổi hoặc còn tiến trình Excel do bridge tạo. Dùng `-SkipExcel`, `-SkipServer`, `-SkipGui`, `-SkipBenchmark` để bỏ bớt nhóm tương ứng. Log từng suite nằm trong `.work/qa-logs/`.
+`run_all_tests.ps1` chia 4 nhóm rõ ràng: **1-offline** (đọc từ `tests_offline.txt` + `benchmark_python_stages.py` + `secret_scan.py --working-tree`), **2-windows** (`test_router.py`, `test_security_privacy.py` với DPAPI thật), **2b-server** (`test_local_server.py`, `test_server_ps1.ps1`), và **3-excel** (tất cả test gọi Excel Desktop COM/GUI như `test_headers.py`, `test_single_file_filter.py`, `test_diverse_scenarios_e2e.py`, `test_batch_processing.py`, `test_app.py --integration`, `test_real_excel_v16.py`...). Script trả exit code 1 nếu có suite lỗi, nếu `examples/` bị sửa đổi hoặc còn tiến trình Excel do bridge tạo. Dùng `-SkipExcel`, `-SkipServer`, `-SkipGui`, `-SkipBenchmark` để bỏ bớt nhóm tương ứng. Log từng suite nằm trong `.work/qa-logs/`.
 
 Bộ dữ liệu giống thật Q4 nằm trong `examples/real_like/` (9 workbook tổng hợp, 6 loại bảng nguồn). `test_real_like_plans.py` đo **53/55 = 96,4%** kế hoạch đúng ngay lần đầu; 50 kế hoạch curated được chạy đầy đủ qua Excel, kết quả **49 thành công, 1 từ chối đúng vì ô `#N/A`, 0 lỗi**. Chi tiết và giới hạn lịch sử ở `cycles/CYCLE-07.md`.
 
@@ -128,7 +140,7 @@ Q6 tách tiếp phần dễ bảo trì mà không đổi hành vi: `_filter_plan
 `.github/workflows/tests.yml` gồm 2 job chạy trên cả `windows-latest` và `ubuntu-latest` (không dùng Excel, không gọi cloud, không dùng khóa thật):
 
 - **`offline`:** chạy toàn bộ **47 suite offline** từ `tests_offline.txt` (chỉ Python stdlib); trên Windows chạy thêm `test_router.py` và `test_security_privacy.py`.
-- **`local-server`:** cài `requirements-server.txt` và chạy `test_local_server.py` (81 check).
+- **`local-server`:** cài `fonts-dejavu-core` (trên Ubuntu) + `requirements-server.txt` và chạy `test_local_server.py` (83 check).
 
 Các test cần Excel Desktop/GUI chỉ chạy cục bộ qua `run_all_tests.ps1` trên Windows có Microsoft Excel.
 
@@ -156,4 +168,4 @@ python -X utf8 app.py --source "examples/ho-so-mau.xlsx" --reference "examples/d
 
 Sau khi kiểm tra JSON, lưu đúng đối tượng `preview.plan` thành `plan.json`. Chạy lại cùng nguồn/sheet/hàng tiêu đề và tùy chọn PDF, dùng `--plan plan.json --approve TOKEN`, với TOKEN là `preview.approval_token` đã xem. Thay đổi bất kỳ thành phần được chấp nhận sẽ bị từ chối và cần xem trước lại. `--ref-header-row` hỗ trợ hàng tiêu đề riêng cho danh mục.
 
-Khởi động ứng dụng Desktop bằng `start.cmd` / `python app.py`, hoặc bật Local Workspace Server bằng `powershell -NoProfile -File .\server.ps1 start` để sử dụng **v1.9**.
+Khởi động nhanh Web Workspace bằng `Mo-Web-App.cmd` (hoặc `powershell -NoProfile -File .\server.ps1 start`), hoặc mở Desktop GUI bằng `start.cmd` / `python app.py` để sử dụng **v2.0**.

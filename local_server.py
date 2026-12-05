@@ -52,14 +52,70 @@ _sanitize_verify_csv_bytes = excel_app.sanitize_verify_csv_bytes
 _sanitize_report_csv_bytes = excel_app.sanitize_report_csv_bytes
 
 
+_ORIG_INSPECT_FILE = excel_app.inspect_file
+_ORIG_LOAD_XLSX_FAST = excel_app.load_xlsx_fast
+_ORIG_LOAD_CSV = excel_app.load_csv
+_SNAP_CACHE_MAX = 16
+_SNAP_CACHE: dict[tuple[str, str, str, int], dict] = {}
+_SNAP_CACHE_LOCK = threading.Lock()
+
+
+class _BoundedCache:
+    """Thread-safe bounded mapping for app._cached_verify across preview -> execute."""
+
+    def __init__(self, max_items: int = 16):
+        self._max = max_items
+        self._lock = threading.Lock()
+        self._data: dict[str, Any] = {}
+
+    def __contains__(self, key: str) -> bool:
+        with self._lock:
+            return key in self._data
+
+    def __getitem__(self, key: str) -> Any:
+        with self._lock:
+            return self._data[key]
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        with self._lock:
+            self._data[key] = value
+            while len(self._data) > self._max:
+                self._data.pop(next(iter(self._data)))
+
+
 def _inspect_uploaded(path: Path, sheet: str = '', header_row: int = 1) -> dict:
-    # Headless server reads .xlsx via pure-Python openpyxl fast loader (no Excel COM spawn),
+    # Headless server reads .xlsx via pure-Python fast loader (no Excel COM spawn),
     # while keeping strict ragged CSV validation on .csv uploads.
-    return excel_app.inspect_file(
-        path, sheet, header_row,
-        lenient=(path.suffix.lower() == '.xlsx'),
+    # Reuses cached snapshot only when live on-disk SHA-256 matches and loaders are unpatched.
+    p = Path(path)
+    use_cache = (
+        excel_app.inspect_file is _ORIG_INSPECT_FILE
+        and excel_app.load_xlsx_fast is _ORIG_LOAD_XLSX_FAST
+        and excel_app.load_csv is _ORIG_LOAD_CSV
+        and isinstance(header_row, int)
+        and not isinstance(header_row, bool)
+        and header_row >= 1
+    )
+    cache_key = None
+    if use_cache and p.is_file():
+        resolved = p.resolve(strict=True)
+        if not (resolved.suffix.lower() in ('.xlsx', '.xlsm') and resolved.with_name('~$' + resolved.name).exists()):
+            cache_key = (str(resolved), excel_app.file_hash(resolved), str(sheet or ''), header_row)
+            with _SNAP_CACHE_LOCK:
+                cached = _SNAP_CACHE.get(cache_key)
+            if cached is not None:
+                return dict(cached)
+    snap = excel_app.inspect_file(
+        p, sheet, header_row,
+        lenient=(p.suffix.lower() == '.xlsx'),
         allow_com=False,
     )
+    if cache_key is not None and snap.get('hash') == cache_key[1]:
+        with _SNAP_CACHE_LOCK:
+            _SNAP_CACHE[cache_key] = snap
+            while len(_SNAP_CACHE) > _SNAP_CACHE_MAX:
+                _SNAP_CACHE.pop(next(iter(_SNAP_CACHE)))
+    return dict(snap)
 
 
 def _inject_cached_formula_values(xlsx_path: Path, specs: list[dict]) -> None:
@@ -759,6 +815,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
 
     api = FastAPI(title='Excel Local Lazy — Private Server', version='1.8.0')
     web_ui_html = _load_web_ui_html()
+    verify_cache = _BoundedCache(max_items=16)
     login_fails: dict[tuple[str, str], list[float]] = {}
     login_lock = threading.Lock()
 
@@ -1127,7 +1184,10 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         try:
             src_snap = _inspect_uploaded(Path(src_row['stored_path']), req.sheet, src_hrow)
             ref_snap = _inspect_uploaded(Path(ref_row['stored_path']), req.ref_sheet, ref_hrow) if ref_row else None
-            preview = excel_app.preview_plan(src_snap, ref_snap, dict(req.plan), output_dir=user_out_dir)
+            preview = excel_app.preview_plan(
+                src_snap, ref_snap, dict(req.plan),
+                output_dir=user_out_dir, _verify_cache=verify_cache,
+            )
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
@@ -1562,6 +1622,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                     report = excel_app.execute(
                         src_snap, ref_snap, meta,
                         output_dir=user_out_dir, approval_token=submitted_token,
+                        _verify_cache=verify_cache,
                     )
             if report.get('report_error'):
                 _remove_output_artifacts(str(report.get('output') or report.get('output_path') or ''), user_out_dir)

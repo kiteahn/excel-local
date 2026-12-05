@@ -66,6 +66,11 @@ jobs:
           cache: "pip"
           cache-dependency-path: requirements-server.txt
 
+      - name: Install Unicode font on Linux for Vietnamese PDF tests
+        if: runner.os == 'Linux'
+        shell: bash
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-dejavu-core
+
       - name: Install local server dependencies
         shell: bash
         run: |

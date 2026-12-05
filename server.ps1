@@ -27,6 +27,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}
 $root = $PSScriptRoot
 if (-not $root) { $root = Split-Path -Parent $MyInvocation.MyCommand.Path }
 if (-not $DataDir) { $DataDir = Join-Path $root 'server_data' }
@@ -122,22 +123,42 @@ function Start-Server {
     }
     $logOut = Join-Path $workDir "server-$Port.out.log"
     $logErr = Join-Path $workDir "server-$Port.err.log"
-    $proc = Start-Process -FilePath $py -ArgumentList $argsList -WorkingDirectory $root `
-        -RedirectStandardOutput $logOut -RedirectStandardError $logErr -WindowStyle Hidden -PassThru
+    # Spawn via Python with close_fds=True + DETACHED_PROCESS so child never inherits parent stdout/stderr pipes.
+    $spawnCode = @'
+import os, subprocess, sys
+py, script, host, port, data_dir, log_out, log_err, work_dir = sys.argv[1:9]
+env = os.environ.copy()
+env['TEMP'] = work_dir
+env['TMP'] = work_dir
+flags = getattr(subprocess, 'DETACHED_PROCESS', 0x00000008) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x00000200)
+with open(log_out, 'wb') as out_f, open(log_err, 'wb') as err_f:
+    p = subprocess.Popen(
+        [py, '-X', 'utf8', script, '--host', host, '--port', port, '--data-dir', data_dir],
+        stdin=subprocess.DEVNULL, stdout=out_f, stderr=err_f,
+        close_fds=True, creationflags=flags, env=env, cwd=os.path.dirname(script),
+    )
+print(p.pid)
+'@
+    $spawnPidText = ($spawnCode | & $py -X utf8 - $py $serverScript $HostAddr "$Port" $DataDir $logOut $logErr $workDir | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not ($spawnPidText -match '^\d+$')) {
+        throw "Không khởi chạy được tiến trình server nền: $spawnPidText"
+    }
+    $spawnPid = [int]$spawnPidText
     $health = $null
     for ($i = 0; $i -lt 40; $i++) {
         Start-Sleep -Milliseconds 250
-        if ($proc.HasExited) {
+        $alive = Get-Process -Id $spawnPid -ErrorAction SilentlyContinue
+        if (-not $alive) {
             $errText = if (Test-Path -LiteralPath $logErr) { (Get-Content -LiteralPath $logErr -Tail 20) -join "`n" } else { '' }
-            throw "Server thoát sớm (exit $($proc.ExitCode)). Log: $logErr`n$errText"
+            throw "Server thoát sớm (PID $spawnPid). Log: $logErr`n$errText"
         }
         $health = Get-Health
         if ($health) { break }
     }
     if (-not $health) {
-        throw "Server đã khởi chạy (PID $($proc.Id)) nhưng $healthUrl không phản hồi sau 10 giây. Xem: $logErr"
+        throw "Server đã khởi chạy (PID $spawnPid) nhưng $healthUrl không phản hồi sau 10 giây. Xem: $logErr"
     }
-    Write-Host ("Server đã sẵn sàng (PID {0}) tại http://{1}:{2} :: {3}" -f $proc.Id, $HostAddr, $Port, ($health | ConvertTo-Json -Compress))
+    Write-Host ("Server đã sẵn sàng (PID {0}) tại http://{1}:{2} :: {3}" -f $spawnPid, $HostAddr, $Port, ($health | ConvertTo-Json -Compress))
 }
 
 function Invoke-Backup {

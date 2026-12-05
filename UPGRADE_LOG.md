@@ -585,7 +585,7 @@ Việc còn dở, nói thẳng:
 - Đọc lại PROMPT_COMPANY/NEXT/ROADMAP và kiểm tra `STOP.txt`: đang ở `muse-upgrade`, không có STOP.txt. Giữ ứng dụng Python nguyên vẹn làm oracle, chưa chuyển launcher, không push.
 - Bộ Windows `run_all_tests.ps1 -SkipGui -SkipBenchmark`: lượt đầu trong sandbox có 7 lỗi do Excel COM E_ACCESSDENIED (gồm `test_batch_processing`); lượt ngoài sandbox đạt **28/28 suite, 0 lỗi, 621,3s, exit 0**. Integration: app 105 checks, read-boundary 4; real-like 53 ca/345,3s. `examples/` không đổi, không Excel mồ côi, không thư mục tạm mới. Log: `.work/qa-logs/run-20261126-133100.log`.
 - Khôi phục 5 file `results/*.json` được test sinh lại về trạng thái trước lượt chạy; không giữ các kết quả test sinh lại như thay đổi mã nguồn.
-- Cài Rust toolchain thành công qua winget: rustc/cargo 1.100.0, stable MSVC. Crate `rust-app/` được tạo; PATH hiện tại chưa nhận Rust nên dùng `C:\Users\kiet8\.cargo\bin\` trong các lệnh.
+- Cài Rust toolchain thành công qua winget: rustc/cargo 1.100.0, stable MSVC. Crate `rust-app/` được tạo; PATH hiện tại chưa nhận Rust nên dùng `<USER_HOME>\.cargo\bin\` trong các lệnh.
 - Tạo `cycles/CYCLE-11.md` làm parity contract. Chưa thêm crates, chưa build hay port logic; bước tiếp: chọn bộ crates tối thiểu, xây core types/token/number/verify, rồi tạo golden harness so với Python.
 - Bộ tests GUI và benchmark chưa chạy ở lượt này (`-SkipGui -SkipBenchmark`); không được xem là đã xác nhận parity giao diện/hiệu năng Rust.
 

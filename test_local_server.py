@@ -2323,6 +2323,30 @@ def run():
            and ui_resp.text == local_server._WEB_UI_HTML
            and ui_resp.text.count('<script>') == ui_resp.text.count('</script>') == 1)
 
+        ok('S-77 Web UI v1.10 exposes visual plan builder, column chips, multi-file upload, PII note & F6b bulk select',
+           'id="planBuilder"' in ui_resp.text
+           and 'id="pbAction"' in ui_resp.text
+           and 'syncPlanFromBuilder(' in ui_resp.text
+           and 'syncBuilderFromPlan(' in ui_resp.text
+           and 'toggleColChip(' in ui_resp.text
+           and 'f6bSelectAll(' in ui_resp.text
+           and 'id="fileInput" type="file" multiple' in ui_resp.text
+           and 'PrivacyGuard đã che PII' in ui_resp.text)
+
+        # 47. SHA-256 snapshot cache hits when unchanged and invalidates immediately on mutation
+        cache_csv = Path(td) / 'cache_probe.csv'
+        cache_csv.write_bytes(_csv_bytes([['Mã', 'Điểm'], ['SV01', '8'], ['SV02', '9']]))
+        snap_c1 = local_server._inspect_uploaded(cache_csv, '', 1)
+        snap_c2 = local_server._inspect_uploaded(cache_csv, '', 1)
+        cache_csv.write_bytes(_csv_bytes([['Mã', 'Điểm'], ['SV01', '10'], ['SV02', '9']]))
+        snap_c3 = local_server._inspect_uploaded(cache_csv, '', 1)
+        ok('S-78 _inspect_uploaded SHA-256 cache hits on identical bytes and invalidates on disk mutation',
+           snap_c1['hash'] == snap_c2['hash']
+           and snap_c1['data'] == snap_c2['data']
+           and snap_c1 is not snap_c2
+           and snap_c3['hash'] != snap_c1['hash']
+           and snap_c3['data'][0][1] == '10')
+
     excel_app.WORK = orig_work
     print(f'\nAll {len(CHECKS)} local-server checks passed.')
 

@@ -103,7 +103,11 @@ function Invoke-Suite([string]$group, [string]$name, [string[]]$arguments) {
     }
     $suiteLog = Join-Path $logDir ("{0}-{1}.log" -f $runId, ($name -replace '[^A-Za-z0-9_.-]', '_'))
     $stopwatch = [Diagnostics.Stopwatch]::StartNew()
-    $output = & $script:python -X utf8 $name @arguments 2>&1
+    if ($name -like '*.ps1') {
+        $output = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root $name) @arguments 2>&1
+    } else {
+        $output = & $script:python -X utf8 $name @arguments 2>&1
+    }
     $exit = $LASTEXITCODE
     $stopwatch.Stop()
     $output | Out-File -LiteralPath $suiteLog -Encoding UTF8
@@ -141,13 +145,14 @@ $offline = @(
         ForEach-Object { @{ Name = $_; Args = @() } }
 )
 if (-not $SkipBenchmark) { $offline += @{ Name = 'benchmark_python_stages.py'; Args = @() } }
-$offline += @{ Name = 'secret_scan.py'; Args = @() }
+$offline += @{ Name = 'secret_scan.py'; Args = @('--working-tree') }
 $windows = @(
     @{ Name = 'test_router.py'; Args = @() },
     @{ Name = 'test_security_privacy.py'; Args = @() }
 )
 $server = @(
-    @{ Name = 'test_local_server.py'; Args = @() }
+    @{ Name = 'test_local_server.py'; Args = @() },
+    @{ Name = 'test_server_ps1.ps1'; Args = @() }
 )
 $excel = @(
     @{ Name = 'test_headers.py'; Args = @() },
