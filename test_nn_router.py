@@ -104,4 +104,92 @@ neg_dedupe = ai_client.infer_smart_plan('đừng có xóa dòng trùng nha, ch�
 ok('N-20 negated delete + dedupe routes to dedupe',
    neg_dedupe and neg_dedupe['action'] == 'dedupe')
 
+# Dialect / colloquial file-error scan recovery (Pass 2 only; Pass 1 / Rust parity untouched)
+DIALECT_SCAN_PROMPTS = (
+    'file ni có chi sai không rứa',
+    'bảng ni có chi lỗi không rứa',
+    'tệp ni có bị sai chi không',
+    'file ni có chỗ mô sai không rứa',
+    'file này có gì sai hông',
+    'coi giùm bảng này có bị lỗi gì không vậy',
+    'sheet này có ô nào lỗi không',
+    'xem giúp dữ liệu này có gì bất thường không',
+    'file nay co gi sai khong',
+)
+ok('N-21 dialect/colloquial file-error prompts recover to read-only scan with valid slots',
+   all(
+       (p := ai_client.infer_smart_plan(q, STUDENTS, []))
+       and p['action'] == 'scan'
+       and p['key'] == 'Mã SV'
+       and 'Điểm' in p['selected_columns']
+       and ai_client.sanitize_plan(dict(p), STUDENTS, [])['action'] == 'scan'
+       for q in DIALECT_SCAN_PROMPTS
+   )
+   and ai_client.infer_smart_plan_pass1('file ni có chi sai không rứa', STUDENTS, []) is None)
+
+COLS_WITH_EMAIL = ['STT', 'Email', 'Ma_KH', 'Họ tên', 'Lương']
+p_email = ai_client.infer_smart_plan('bảng ni có chi lỗi không rứa', COLS_WITH_EMAIL, [])
+ok('N-22 dialect scan picks real ID column (Ma_KH), not STT or Email',
+   p_email and p_email['action'] == 'scan' and p_email['key'] == 'Ma_KH'
+   and 'Email' in p_email['selected_columns'])
+
+# Counterexamples: unrelated chat, OOS, mutation, Q&A must never become scan (or any action)
+FULL_PATH_COUNTEREXAMPLES = (
+    ('hôm nay trời có chi sai không rứa', (None,)),
+    ('bài viết này có chi sai không rứa', (None,)),
+    ('file ni có bị lỗi công thức không', ('clarify',)),
+    ('file ni có chi sai thì đổi điểm lên 10 giúp', ('clarify',)),
+    ('file này có lỗi nào thì xóa hết dữ liệu đi', ('clarify',)),
+    ('file này có lỗi gì thì gửi email cho tôi', ('clarify',)),
+    ('tại sao file này bị lỗi #N/A', ('clarify',)),
+    ('kiểm tra chính tả file này có lỗi gì không', ('clarify',)),
+)
+ok('N-23 unrelated/OOS/mutation counterexamples never route to scan or an action',
+   all(
+       (res['action'] if (res := ai_client.infer_smart_plan(q, STUDENTS, [])) else None) in allowed
+       for q, allowed in FULL_PATH_COUNTEREXAMPLES
+   ))
+
+# Boundary counterexamples on _dialect_scan_recovery (homographs, two-file verify, mutation, ambiguity)
+BOUNDARY_COUNTEREXAMPLES = (
+    ('bằng lái xe có vấn đề gì không', STUDENTS),
+    ('bảng bán hàng có lợi nhuận không', STUDENTS),
+    ('file này có sài được không', STUDENTS),
+    ('file ni có chi sai thì sửa giùm luôn', STUDENTS),
+    ('file ni so với file kia có chi sai không rứa', STUDENTS),
+    ('file này có lỗi chính tả không', STUDENTS),
+    ('vì sao bảng này có lỗi #REF!', STUDENTS),
+    ('file này có bị virus không', STUDENTS),
+    ('file này cột Mã A có chi sai không', amb),
+    ('file ni có chi sai không rứa', []),
+)
+ok('N-24 dialect scan recovery rejects homographs, mutation, two-file compare, OOS and ambiguity',
+   all(
+       ai_client._dialect_scan_recovery(q, nn_router.fold_text(q), cols, []) is None
+       for q, cols in BOUNDARY_COUNTEREXAMPLES
+   ))
+
+# Ambiguous threshold ('điểm dưới trung bình') keeps clarify, never guesses a threshold or mutates
+avg_thresh_1 = ai_client.infer_smart_plan('cho mình xem những bạn nào điểm dưới trung bình với', STUDENTS, [])
+avg_thresh_2 = ai_client.infer_smart_plan('file này xem những bạn nào điểm dưới trung bình', STUDENTS, [])
+ok('N-25 ambiguous threshold "điểm dưới trung bình" stays clarify',
+   avg_thresh_1 and avg_thresh_1['action'] == 'clarify'
+   and avg_thresh_2 and avg_thresh_2['action'] == 'clarify')
+
+# Pass-2 auto-repair/mutation OOS guard, split requires mentioned column, and real newlines in clarify messages
+REPAIR_OOS_PROMPTS = (
+    'sửa lỗi file này đi',
+    'file này có lỗi gì sửa giúp tôi',
+    'sửa dữ liệu bị sai giúp tôi',
+    'file ni có chi sai thì sửa giùm luôn',
+)
+repair_plans = [ai_client.infer_smart_plan(q, STUDENTS, []) for q in REPAIR_OOS_PROMPTS]
+dup_clarify = ai_client._nn_recovery('check duplicate in this file please', STUDENTS, [])
+ok('N-26 Pass-2 rejects auto-repair OOS, requires mentioned col for split, and uses real newlines',
+   all(p and p['action'] == 'clarify' and '\\n' not in p['message'] and '\n' in p['message'] for p in repair_plans)
+   and dup_clarify and dup_clarify['action'] == 'clarify' and '\\n' not in dup_clarify['message']
+   and ai_client._nn_build_plan('split', 'tách ra giúp tôi', STUDENTS, []) is None
+   and (sp := ai_client._nn_build_plan('split', 'tach file theo lop', STUDENTS, []))
+   and sp['action'] == 'split' and sp['key'] == 'Lớp')
+
 print(f'\nAll {PASS} NN-router checks passed.')

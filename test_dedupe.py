@@ -7,7 +7,10 @@ column refusal, the comparison budget, and the group cap.
 
 Run: python3 -X utf8 test_dedupe.py
 """
+import csv
 import hashlib
+import io
+import json
 import math
 import sys
 import tempfile
@@ -201,5 +204,145 @@ with tempfile.TemporaryDirectory() as td:
     ok('D-29 every plan action has a GUI label (dialog + AI proposal paths)',
        all(a in app.ACTION_LABELS for a in
            ('lookup', 'summary', 'clean', 'filter', 'verify', 'scan', 'split', 'dedupe', 'clarify')))
+
+    print('--- safe-open CSV boundary for dedupe (header compare_cols + conflict cols + values) ---')
+    def write_csv_rows(path, rows):
+        buf = io.StringIO(newline='')
+        csv.writer(buf).writerows(rows)
+        path.write_bytes(buf.getvalue().encode('utf-8-sig'))
+
+    dd_src = base / 'dedupe_formula_src.csv'
+    write_csv_rows(dd_src, [
+        ['=Họ tên', '+Ghi chú', '-Mã phụ', '=Phòng'],
+        ['=Nguyễn Văn An', '+2+2', '-5', 'P1'],
+        ['=Nguyen Van An', '+2+2', '-5', 'P2'],
+        ['@Trần Thị Bình', ' =SUM(A1,B1)', '-500.000', 'P3'],
+        ['@Tran Thi Binh', ' =SUM(A1,B1)', '-500.000', 'P3'],
+        ['-3+3 Đỗ Văn Đức', '\t=1+1', 'khong so', 'P4'],
+        ['-3+3 Do Van Duc', '\t=1+1', 'khong so', 'P4'],
+    ])
+    dd_snap = app.inspect_file(dd_src)
+    dd_plan = app.validate_plan(
+        {'action': 'dedupe', 'key': '=Họ tên', 'selected_columns': '+Ghi chú, -Mã phụ',
+         'threshold': 0.85, 'fold_diacritics': True},
+        dd_snap, None,
+    )
+    dd_out = base / 'dedupe_safe_out'
+    dd_pv = app.preview_plan(dd_snap, None, dict(dd_plan), output_dir=dd_out)
+    dd_rep = app.execute(dd_snap, None, dict(dd_plan), approval_token=dd_pv['approval_token'], output_dir=dd_out)
+    raw_dd_csv = Path(dd_rep['output'])
+    raw_dd_before = raw_dd_csv.read_bytes()
+    dd_twin = json.loads(raw_dd_csv.with_suffix('.json').read_text(encoding='utf-8'))
+
+    safe_dd_csv = app.resolve_gui_open_path(raw_dd_csv, dd_rep['action'])
+    safe_dd_bytes = safe_dd_csv.read_bytes()
+    safe_dd_rows = list(csv.reader(io.StringIO(safe_dd_bytes.decode('utf-8-sig'), newline='')))
+    raw_dd_rows = list(csv.reader(io.StringIO(raw_dd_csv.read_bytes().decode('utf-8-sig'), newline='')))
+
+    expected_safe_dd_rows = [
+        ['Nhóm', 'Dòng', 'Loại', 'Điểm thấp nhất nhóm', 'Xung đột', 'Cột xung đột', "'=Họ tên", "'+Ghi chú", "'-Mã phụ"],
+        ['G001', '2', 'exact', '1.0', 'Có', "'=Phòng", "'=Nguyễn Văn An", "'+2+2", '-5'],
+        ['G001', '3', 'exact', '1.0', 'Có', "'=Phòng", "'=Nguyen Van An", "'+2+2", '-5'],
+        ['G002', '4', 'exact', '1.0', '', '', "'@Trần Thị Bình", "' =SUM(A1,B1)", '-500.000'],
+        ['G002', '5', 'exact', '1.0', '', '', "'@Tran Thi Binh", "' =SUM(A1,B1)", '-500.000'],
+        ['G003', '6', 'exact', '1.0', '', '', "'-3+3 Đỗ Văn Đức", "'\t=1+1", 'khong so'],
+        ['G003', '7', 'exact', '1.0', '', '', "'-3+3 Do Van Duc", "'\t=1+1", 'khong so'],
+    ]
+    ok('D-30 dedupe safe-open neutralizes header compare_cols, conflict_columns, and values while keeping 6 system cols + valid numbers',
+       safe_dd_csv != raw_dd_csv
+       and safe_dd_csv.parent == (app.WORK / 'run-dedupe-open').resolve()
+       and safe_dd_bytes.startswith(b'\xef\xbb\xbf')
+       and safe_dd_rows == expected_safe_dd_rows)
+
+    ok('D-31 raw dedupe CSV, JSON twin, and output_sha256 stay byte-identical',
+       raw_dd_csv.read_bytes() == raw_dd_before
+       and sha(raw_dd_csv) == dd_rep['output_sha256'] == dd_twin['output_sha256']
+       and raw_dd_rows[0][6:] == ['=Họ tên', '+Ghi chú', '-Mã phụ']
+       and raw_dd_rows[1][5:8] == ['=Phòng', '=Nguyễn Văn An', '+2+2']
+       and safe_dd_bytes != raw_dd_before)
+
+    # Reuse idempotency + lock fallback + same-basename folder isolation + split passthrough
+    reused_dd = app.resolve_gui_open_path(raw_dd_csv, 'dedupe')
+    split_pass = app.resolve_gui_open_path(raw_dd_csv, 'split')
+    orig_replace = app.os.replace
+    lock_calls = {'n': 0}
+
+    def locked_once(src_p, dst_p):
+        lock_calls['n'] += 1
+        if lock_calls['n'] == 1:
+            raise PermissionError('simulated Excel lock')
+        return orig_replace(src_p, dst_p)
+
+    dd_lock_dir = base / 'dedupe_locked_dir'
+    app.os.replace = locked_once
+    try:
+        locked_dd = app.safe_report_csv_for_open(raw_dd_csv, action='dedupe', safe_dir=dd_lock_dir)
+    finally:
+        app.os.replace = orig_replace
+    ok('D-32 dedupe safe-open reuses path, leaves split untouched, and falls back when locked',
+       reused_dd == safe_dd_csv and split_pass == raw_dd_csv
+       and locked_dd.exists()
+       and locked_dd.name != safe_dd_csv.name
+       and locked_dd.name.startswith(safe_dd_csv.stem + '_')
+       and locked_dd.read_bytes() == safe_dd_bytes
+       and not list(dd_lock_dir.glob('*.tmp')))
+
+    dd_dir_a = base / 'dd_a'
+    dd_dir_b = base / 'dd_b'
+    dd_dir_a.mkdir()
+    dd_dir_b.mkdir()
+    same_a = dd_dir_a / 'same_dedupe.csv'
+    same_b = dd_dir_b / 'same_dedupe.csv'
+    write_csv_rows(same_a, [
+        ['Nhóm', 'Dòng', 'Loại', 'Điểm thấp nhất nhóm', 'Xung đột', 'Cột xung đột', '=ColA'],
+        ['G001', '2', 'exact', '1.0', 'Có', '+DiffA', '=1+1'],
+    ])
+    write_csv_rows(same_b, [
+        ['Nhóm', 'Dòng', 'Loại', 'Điểm thấp nhất nhóm', 'Xung đột', 'Cột xung đột', '-ColB'],
+        ['G001', '2', 'exact', '1.0', '', '', '-3+3'],
+    ])
+    ha0, hb0 = sha(same_a), sha(same_b)
+    da = app.resolve_gui_open_path(same_a, 'dedupe')
+    da_bytes = da.read_bytes()
+    db = app.resolve_gui_open_path(same_b, 'dedupe')
+    da_reused = app.resolve_gui_open_path(dd_dir_a / '.' / 'same_dedupe.csv', 'dedupe')
+    ra = list(csv.reader(io.StringIO(da.read_bytes().decode('utf-8-sig'), newline='')))
+    rb = list(csv.reader(io.StringIO(db.read_bytes().decode('utf-8-sig'), newline='')))
+    ok('D-33 two dedupe CSVs with same basename in different folders stay isolated',
+       da != db and da_reused == da and da.read_bytes() == da_bytes
+       and ra[0][6] == "'=ColA" and ra[1][5:7] == ["'+DiffA", "'=1+1"]
+       and rb[0][6] == "'-ColB" and rb[1][6] == "'-3+3"
+       and sha(same_a) == ha0 and sha(same_b) == hb0)
+
+    # Headless App.open_result wiring (no Tk window, no Excel launch)
+    had_sf = hasattr(app.os, 'startfile')
+    orig_sf = getattr(app.os, 'startfile', None)
+    opened = []
+    app.os.startfile = lambda p: opened.append(str(p))
+
+    class _StubMB:
+        errors = []
+        infos = []
+        @classmethod
+        def showerror(cls, title, msg): cls.errors.append((title, msg))
+        @classmethod
+        def showinfo(cls, title, msg): cls.infos.append((title, msg))
+
+    try:
+        AppCls = app._build_app_class(None, None, None, _StubMB)
+        inst = object.__new__(AppCls)
+        inst.last_output = str(raw_dd_csv)
+        inst.last_action = 'dedupe'
+        inst.open_result()
+        inst.last_action = 'split'
+        inst.open_result()
+    finally:
+        if had_sf:
+            app.os.startfile = orig_sf
+        elif hasattr(app.os, 'startfile'):
+            delattr(app.os, 'startfile')
+    ok('D-34 App.open_result opens safe copy for dedupe and raw path for split',
+       len(opened) == 2 and Path(opened[0]) == safe_dd_csv and Path(opened[1]) == raw_dd_csv
+       and not _StubMB.errors and raw_dd_csv.read_bytes() == raw_dd_before)
 
 print(f'\nAll {PASS} dedupe acceptance checks passed.')

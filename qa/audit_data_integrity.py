@@ -11,7 +11,10 @@ Writes qa/audit_data_integrity_results.json and prints a table.
 """
 import hashlib
 import json
-import resource
+try:
+    import resource
+except ImportError:
+    resource = None
 import sys
 import tempfile
 import time
@@ -225,7 +228,27 @@ def main():
         t0 = time.perf_counter()
         bsnap = app.inspect_file(at_limit)
         ms = round((time.perf_counter() - t0) * 1000)
-        peak_mb = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
+        if resource is not None:
+            peak_mb = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
+        else:
+            import ctypes
+
+            class _PMC(ctypes.Structure):
+                _fields_ = [
+                    ('cb', ctypes.c_uint32), ('PageFaultCount', ctypes.c_uint32),
+                    ('PeakWorkingSetSize', ctypes.c_size_t), ('WorkingSetSize', ctypes.c_size_t),
+                    ('QuotaPeakPagedPoolUsage', ctypes.c_size_t), ('QuotaPagedPoolUsage', ctypes.c_size_t),
+                    ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t), ('QuotaNonPagedPoolUsage', ctypes.c_size_t),
+                    ('PagefileUsage', ctypes.c_size_t), ('PeakPagefileUsage', ctypes.c_size_t),
+                ]
+
+            pmc = _PMC()
+            pmc.cb = ctypes.sizeof(_PMC)
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = ctypes.c_void_p
+            k32.K32GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
+            k32.K32GetProcessMemoryInfo.restype = ctypes.c_int
+            peak_mb = round(pmc.PeakWorkingSetSize / (1024 * 1024)) if k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(pmc), pmc.cb) else 0
         record('P7 scale', 'inspect 20k-row CSV (at the app limit)', 'PASS',
                f'{ms} ms, peak RSS ~{peak_mb} MB, rows={len(bsnap["rows"])}')
 

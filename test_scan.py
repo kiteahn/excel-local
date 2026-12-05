@@ -9,7 +9,9 @@ reports, and the source file stays byte-identical.
 
 Run: python3 -X utf8 test_scan.py
 """
+import csv
 import hashlib
+import io
 import json
 import sys
 import tempfile
@@ -141,5 +143,148 @@ with tempfile.TemporaryDirectory() as td:
     ok('S-28 report CSV lists the issue types', 'Khóa trùng' in body and 'Ô lỗi Excel' in body and 'Thừa khoảng trắng' in body)
     twin = json.loads(json_path.read_text(encoding='utf-8'))
     ok('S-29 JSON twin carries the totals + sha', twin['issues_total'] == 5 and twin['output_sha256'] == app.file_hash(csv_path))
+
+    print('--- safe-open CSV boundary for scan (synthetic formula-shaped text) ---')
+    def write_csv_rows(path, rows):
+        buf = io.StringIO(newline='')
+        csv.writer(buf).writerows(rows)
+        path.write_bytes(buf.getvalue().encode('utf-8-sig'))
+
+    syn_src = base / 'scan_formula_src.csv'
+    write_csv_rows(syn_src, [
+        ['Mã', '+Ghi chú', 'Số tiền'],
+        ['=1+1', 'ok', '100'],
+        ['=1+1', ' =SUM(A1,B1)', '-5'],
+        ['-5', 'ok', ' -500.000'],
+        ['-5', '+2+2 ', '#DIV/0!'],
+        ['-3+3', '\t=1+1', ''],
+        ['-3+3', '@SUM(A1:A2) ', '+10'],
+    ])
+    syn_snap = app.inspect_file(syn_src)
+    syn_plan = app.validate_plan(
+        {'action': 'scan', 'key': 'Mã', 'selected_columns': '+Ghi chú, Số tiền'},
+        syn_snap, None,
+    )
+    syn_out = base / 'scan_safe_out'
+    syn_pv = app.preview_plan(syn_snap, None, dict(syn_plan), output_dir=syn_out)
+    syn_rep = app.execute(syn_snap, None, dict(syn_plan), approval_token=syn_pv['approval_token'], output_dir=syn_out)
+    raw_scan_csv = Path(syn_rep['output'])
+    raw_scan_before = raw_scan_csv.read_bytes()
+    scan_twin = json.loads(raw_scan_csv.with_suffix('.json').read_text(encoding='utf-8'))
+
+    safe_scan_csv = app.resolve_gui_open_path(raw_scan_csv, syn_rep['action'])
+    safe_scan_bytes = safe_scan_csv.read_bytes()
+    safe_scan_rows = list(csv.reader(io.StringIO(safe_scan_bytes.decode('utf-8-sig'), newline='')))
+    raw_scan_rows = list(csv.reader(io.StringIO(raw_scan_csv.read_bytes().decode('utf-8-sig'), newline='')))
+
+    expected_safe_scan_rows = [
+        ['Dòng', 'Cột', 'Loại vấn đề', 'Giá trị'],
+        ['3', 'Mã', 'Khóa trùng', "'=1+1"],
+        ['5', 'Mã', 'Khóa trùng', '-5'],
+        ['7', 'Mã', 'Khóa trùng', "'-3+3"],
+        ['3', "'+Ghi chú", 'Thừa khoảng trắng', "' =SUM(A1,B1)"],
+        ['4', 'Số tiền', 'Thừa khoảng trắng', ' -500.000'],
+        ['5', "'+Ghi chú", 'Thừa khoảng trắng', "'+2+2 "],
+        ['5', 'Số tiền', 'Ô lỗi Excel', '#DIV/0!'],
+        ['6', "'+Ghi chú", 'Thừa khoảng trắng', "'\t=1+1"],
+        ['6', 'Số tiền', 'Ô trống', ''],
+        ['7', "'+Ghi chú", 'Thừa khoảng trắng', "'@SUM(A1:A2) "],
+    ]
+    ok('S-30 scan safe-open neutralizes formula-shaped column/value cells and keeps rows/numbers/errors',
+       safe_scan_csv != raw_scan_csv
+       and safe_scan_csv.parent == (app.WORK / 'run-scan-open').resolve()
+       and safe_scan_bytes.startswith(b'\xef\xbb\xbf')
+       and safe_scan_rows == expected_safe_scan_rows)
+
+    ok('S-31 raw scan CSV, JSON twin, and output_sha256 stay byte-identical',
+       raw_scan_csv.read_bytes() == raw_scan_before
+       and sha(raw_scan_csv) == syn_rep['output_sha256'] == scan_twin['output_sha256']
+       and raw_scan_rows[1][3] == '=1+1' and raw_scan_rows[4][1] == '+Ghi chú'
+       and safe_scan_bytes != raw_scan_before)
+
+    # Reuse idempotency + untouched split passthrough + Windows lock fallback
+    reused_scan = app.resolve_gui_open_path(raw_scan_csv, 'scan')
+    split_pass = app.resolve_gui_open_path(raw_scan_csv, 'split')
+    orig_replace = app.os.replace
+    lock_calls = {'n': 0}
+
+    def locked_once(src_p, dst_p):
+        lock_calls['n'] += 1
+        if lock_calls['n'] == 1:
+            raise PermissionError('simulated Excel lock')
+        return orig_replace(src_p, dst_p)
+
+    lock_dir = base / 'scan_locked_dir'
+    app.os.replace = locked_once
+    try:
+        locked_scan = app.safe_report_csv_for_open(raw_scan_csv, action='scan', safe_dir=lock_dir)
+    finally:
+        app.os.replace = orig_replace
+    ok('S-32 scan safe-open reuses path, leaves split untouched, and falls back when locked',
+       reused_scan == safe_scan_csv and split_pass == raw_scan_csv
+       and locked_scan.exists()
+       and locked_scan.name != safe_scan_csv.name
+       and locked_scan.name.startswith(safe_scan_csv.stem + '_')
+       and locked_scan.read_bytes() == safe_scan_bytes
+       and not list(lock_dir.glob('*.tmp')))
+
+    # Same basename in two different folders must not collide or overwrite
+    scan_dir_a = base / 'scan_a'
+    scan_dir_b = base / 'scan_b'
+    scan_dir_a.mkdir()
+    scan_dir_b.mkdir()
+    same_a = scan_dir_a / 'same_scan.csv'
+    same_b = scan_dir_b / 'same_scan.csv'
+    write_csv_rows(same_a, [
+        ['Dòng', 'Cột', 'Loại vấn đề', 'Giá trị'],
+        ['2', '+ColA', 'Khóa trùng', '=1+1'],
+    ])
+    write_csv_rows(same_b, [
+        ['Dòng', 'Cột', 'Loại vấn đề', 'Giá trị'],
+        ['2', '-ColB', 'Khóa trùng', '-3+3'],
+    ])
+    ha0, hb0 = sha(same_a), sha(same_b)
+    sa = app.resolve_gui_open_path(same_a, 'scan')
+    sa_bytes = sa.read_bytes()
+    sb = app.resolve_gui_open_path(same_b, 'scan')
+    sa_reused = app.resolve_gui_open_path(scan_dir_a / '.' / 'same_scan.csv', 'scan')
+    ra = list(csv.reader(io.StringIO(sa.read_bytes().decode('utf-8-sig'), newline='')))
+    rb = list(csv.reader(io.StringIO(sb.read_bytes().decode('utf-8-sig'), newline='')))
+    ok('S-33 two scan CSVs with same basename in different folders stay isolated',
+       sa != sb and sa_reused == sa and sa.read_bytes() == sa_bytes
+       and ra[1] == ['2', "'+ColA", 'Khóa trùng', "'=1+1"]
+       and rb[1] == ['2', "'-ColB", 'Khóa trùng', "'-3+3"]
+       and sha(same_a) == ha0 and sha(same_b) == hb0)
+
+    # Headless App.open_result wiring (no Tk window, no Excel launch)
+    had_sf = hasattr(app.os, 'startfile')
+    orig_sf = getattr(app.os, 'startfile', None)
+    opened = []
+    app.os.startfile = lambda p: opened.append(str(p))
+
+    class _StubMB:
+        errors = []
+        infos = []
+        @classmethod
+        def showerror(cls, title, msg): cls.errors.append((title, msg))
+        @classmethod
+        def showinfo(cls, title, msg): cls.infos.append((title, msg))
+
+    try:
+        AppCls = app._build_app_class(None, None, None, _StubMB)
+        inst = object.__new__(AppCls)
+        inst.last_output = str(raw_scan_csv)
+        inst.last_action = 'scan'
+        inst.open_result()
+        inst.last_action = 'split'
+        inst.open_result()
+    finally:
+        if had_sf:
+            app.os.startfile = orig_sf
+        elif hasattr(app.os, 'startfile'):
+            delattr(app.os, 'startfile')
+    ok('S-34 App.open_result opens safe copy for scan and raw path for split',
+       len(opened) == 2 and Path(opened[0]) == safe_scan_csv and Path(opened[1]) == raw_scan_csv
+       and not _StubMB.errors and raw_scan_csv.read_bytes() == raw_scan_before)
 
 print(f'\nAll {PASS} scan checks passed.')

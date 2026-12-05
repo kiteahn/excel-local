@@ -181,11 +181,18 @@ mod tests {
     struct TempFile(std::path::PathBuf);
     impl TempFile {
         fn write(bytes: &[u8]) -> Self {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static NEXT_CSV: AtomicU64 = AtomicU64::new(0);
             let name = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
                 .as_nanos();
-            let path = std::env::temp_dir().join(format!("excel-local-rust-{name}.csv"));
+            let seq = NEXT_CSV.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "excel-local-rust-{}-{}-{name}.csv",
+                std::process::id(),
+                seq
+            ));
             fs::write(&path, bytes).unwrap();
             Self(path)
         }

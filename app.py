@@ -1324,6 +1324,186 @@ def run_verify(source, reference, plan):
     return {'summary': summary, 'issues': issues, 'extra_ref_keys': extra_ref_keys}
 
 
+_VERIFY_USER_COLS = (1, 2, 3, 4)  # Khóa, Cột, Giá trị file gốc, Giá trị file đối chiếu
+# Per-action report CSV schema: (header_user_from, data_user_cols, data_user_from)
+# Keep fixed system headers/columns untouched while neutralizing user-controlled names and cells.
+_REPORT_CSV_SCHEMAS = {
+    'verify': (None, _VERIFY_USER_COLS, None),  # Khóa, Cột, Giá trị gốc, Giá trị đối chiếu
+    'scan': (None, (1, 3), None),               # Cột, Giá trị (giữ Dòng và Loại vấn đề)
+    'dedupe': (6, (5,), 6),                     # Header[6:] (compare_cols); data[5] (Cột xung đột) + data[6:] (values)
+}
+_VERIFY_FORMULA_TRIGGERS = ('=', '+', '-', '@')
+_VERIFY_CONTROL_PREFIXES = ('\t', '\r', '\n')
+_SAFE_SIGNED_NUM_RE = re.compile(
+    r'[+-](?:'
+    r'\d{1,3}(?:\.\d{3})+(?:,\d+)?'
+    r'|\d{1,3}(?:,\d{3})+(?:\.\d+)?'
+    r'|\d+(?:[.,]\d+)?'
+    r'|\.\d+'
+    r'|(?:\d+(?:\.\d+)?|\.\d+)[eE][+-]?\d+'
+    r')'
+)
+
+
+def _neutralize_verify_csv_cell(value: str) -> str:
+    if not value:
+        return value
+    if value[0] in _VERIFY_CONTROL_PREFIXES:
+        return "'" + value
+    stripped = value.lstrip()
+    if not stripped or stripped[0] not in _VERIFY_FORMULA_TRIGGERS:
+        return value
+    if stripped[0] in ('+', '-') and _SAFE_SIGNED_NUM_RE.fullmatch(value.strip(' ')):
+        return value
+    return "'" + value
+
+
+_SPLIT_CSV_SCHEMA = (0, (), 0)  # Split CSVs are pure user data: neutralize formula triggers on all headers/cells
+
+
+def _sanitize_csv_bytes_with_schema(raw: bytes, schema: tuple) -> bytes:
+    header_from, data_cols, data_from = schema
+    text = raw.decode('utf-8-sig')
+    out = io.StringIO(newline='')
+    writer = csv.writer(out)
+    for row_idx, row in enumerate(csv.reader(io.StringIO(text, newline=''))):
+        if row_idx == 0:
+            if header_from is not None:
+                row = [
+                    _neutralize_verify_csv_cell(cell) if col_idx >= header_from else cell
+                    for col_idx, cell in enumerate(row)
+                ]
+        else:
+            row = [
+                _neutralize_verify_csv_cell(cell)
+                if (col_idx in data_cols or (data_from is not None and col_idx >= data_from))
+                else cell
+                for col_idx, cell in enumerate(row)
+            ]
+        writer.writerow(row)
+    return out.getvalue().encode('utf-8-sig')
+
+
+def sanitize_report_csv_bytes(raw: bytes, action: str = 'verify') -> bytes:
+    """Neutralize formula-shaped input cells for spreadsheet viewing on
+    supported report CSVs (verify, scan, dedupe) without touching the
+    canonical on-disk CSV, JSON twin, or output_sha256.
+    """
+    # shortcut: buffers full report CSV in memory (capped at 20k rows by app.py), stream if row cap increases.
+    schema = _REPORT_CSV_SCHEMAS.get(action)
+    if not schema:
+        return raw
+    return _sanitize_csv_bytes_with_schema(raw, schema)
+
+
+def sanitize_split_csv_bytes(raw: bytes) -> bytes:
+    """Neutralize formula-shaped headers and cells in a split CSV for safe
+    spreadsheet download without modifying canonical on-disk split files.
+    """
+    return _sanitize_csv_bytes_with_schema(raw, _SPLIT_CSV_SCHEMA)
+
+
+def sanitize_verify_csv_bytes(raw: bytes) -> bytes:
+    return sanitize_report_csv_bytes(raw, action='verify')
+
+
+def safe_report_csv_for_open(csv_path, action: str = 'verify', safe_dir=None) -> Path:
+    """Create (or reuse) a spreadsheet-safe copy of a canonical verify/scan/dedupe
+    CSV under WORK/run-<action>-open so Desktop GUI never opens the raw report
+    CSV directly in Excel. Never modifies csv_path.
+    """
+    src = Path(csv_path).resolve(strict=True)
+    default_subdir = 'run-verify-open' if action == 'verify' else f'run-{action}-open'
+    out_dir = (Path(safe_dir) if safe_dir is not None else (WORK / default_subdir)).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    safe_bytes = sanitize_report_csv_bytes(src.read_bytes(), action=action)
+    path_key = hashlib.sha256(os.path.normcase(str(src)).encode('utf-8')).hexdigest()[:12]
+    base = f'{src.stem}_{path_key}_safe'
+    target = out_dir / f'{base}.csv'
+    try:
+        if target.exists() and target.read_bytes() == safe_bytes:
+            return target
+    except OSError:
+        pass
+    tmp = out_dir / f'{base}.{uuid.uuid4().hex[:6]}.tmp'
+    try:
+        tmp.write_bytes(safe_bytes)
+        try:
+            os.replace(tmp, target)
+            return target
+        except PermissionError:
+            # Windows Excel locks an already-open CSV; publish under a fresh name.
+            alt = out_dir / f'{base}_{uuid.uuid4().hex[:6]}.csv'
+            os.replace(tmp, alt)
+            return alt
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def safe_verify_csv_for_open(csv_path, safe_dir=None) -> Path:
+    return safe_report_csv_for_open(csv_path, action='verify', safe_dir=safe_dir)
+
+
+def safe_split_dir_for_open(split_dir, safe_dir=None) -> Path:
+    """Create (or reuse) a spreadsheet-safe mirror of a canonical split folder
+    under WORK/run-split-open so Desktop GUI never opens raw split CSVs in
+    Excel. Preserves index.json and never modifies split_dir.
+    """
+    src = Path(split_dir).resolve(strict=True)
+    if not src.is_dir():
+        raise ValueError(f'Không phải thư mục kết quả split: {src}')
+    out_root = (Path(safe_dir) if safe_dir is not None else (WORK / 'run-split-open')).resolve()
+    out_root.mkdir(parents=True, exist_ok=True)
+    path_key = hashlib.sha256(os.path.normcase(str(src)).encode('utf-8')).hexdigest()[:12]
+    base = f'{src.name}_{path_key}_safe'
+    target = out_root / base
+    expected = {
+        p.name: (sanitize_split_csv_bytes(p.read_bytes()) if p.suffix.lower() == '.csv' else p.read_bytes())
+        for p in sorted(src.iterdir())
+        if p.is_file()
+    }
+    try:
+        if target.is_dir():
+            existing = {p.name: p for p in target.iterdir() if p.is_file()}
+            if set(existing) == set(expected) and all(existing[n].read_bytes() == b for n, b in expected.items()):
+                return target
+    except OSError:
+        pass
+    dest = target
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        for name, data in expected.items():
+            dst_file = dest / name
+            tmp = dest / f'.{name}.{uuid.uuid4().hex[:6]}.tmp'
+            try:
+                tmp.write_bytes(data)
+                os.replace(tmp, dst_file)
+            finally:
+                tmp.unlink(missing_ok=True)
+        return dest
+    except PermissionError:
+        # Windows Excel locks an already-open CSV inside dest; publish into a fresh sibling folder.
+        alt = out_root / f'{base}_{uuid.uuid4().hex[:6]}'
+        alt.mkdir(parents=True, exist_ok=True)
+        for name, data in expected.items():
+            (alt / name).write_bytes(data)
+        return alt
+
+
+def resolve_gui_open_path(output_path, action=None, safe_dir=None) -> Path:
+    """Resolve the path Desktop GUI hands to os.startfile.
+
+    Verify, scan, and dedupe CSV reports (plus split output folders) open via
+    sanitized copies; other outputs (XLSX) open directly as before.
+    """
+    target = Path(output_path)
+    if target.suffix.lower() == '.csv' and action in _REPORT_CSV_SCHEMAS:
+        return safe_report_csv_for_open(target, action=action, safe_dir=safe_dir)
+    if action == 'split' and target.is_dir():
+        return safe_split_dir_for_open(target, safe_dir=safe_dir)
+    return target
+
+
 SCAN_ISSUE_CAP = 5000
 _EXCEL_ERROR_LITERALS = frozenset(('#DIV/0!', '#N/A', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#NULL!', '#GETTING_DATA'))
 
@@ -3766,6 +3946,7 @@ def _build_app_class(tk, ttk, filedialog, messagebox):
             self.abort_requested = False
             self.current_worker_id = None
             self.last_output = None
+            self.last_action = None
             self.current_step = 1
 
             cfg = ai_client.get_config()
@@ -4498,7 +4679,16 @@ def _build_app_class(tk, ttk, filedialog, messagebox):
                     writer = _csv.writer(fh)
                     writer.writerow(['thoi_gian', 'file_nguon', 'thao_tac', 'dong_co', 'so_dong', 'thoi_luong_giay', 'hang_loat', 'trang_thai'])
                     for e in events:
-                        writer.writerow([e.get('ts', ''), e.get('source', ''), e.get('action', ''), e.get('engine', ''), e.get('rows', 0), e.get('duration_seconds', 0), 'có' if e.get('batch') else 'không', e.get('status', '')])
+                        writer.writerow([
+                            e.get('ts', ''),
+                            _neutralize_verify_csv_cell(str(e.get('source', ''))),
+                            e.get('action', ''),
+                            e.get('engine', ''),
+                            e.get('rows', 0),
+                            e.get('duration_seconds', 0),
+                            'có' if e.get('batch') else 'không',
+                            e.get('status', ''),
+                        ])
                 messagebox.showinfo('Xuất báo cáo', f'Đã xuất {len(events)} dòng vào:\n{path}')
             except OSError as exc:
                 messagebox.showerror('Xuất báo cáo', f'Không ghi được file: {exc}')
@@ -4931,13 +5121,55 @@ def _build_app_class(tk, ttk, filedialog, messagebox):
             self.note('Đã chấp nhận bản xem trước ' + approval_token[:12] + '. Bắt đầu thực thi và đối soát Excel Desktop.')
             def finished(report):
                 self.last_output = report['output']
+                self.last_action = report.get('action')
                 if report.get('action') == 'verify':
-                    self.status.set('Đã kiểm chứng xong! Báo cáo CSV đã sẵn sàng.')
-                    self.note(f'Báo cáo kiểm chứng: {report["output"]}\n'
+                    self.status.set('Đã kiểm chứng xong! Bấm "Mở workbook kết quả" để mở bản CSV an toàn.')
+                    self.note(f'Báo cáo kiểm chứng (bản gốc đối chiếu): {report["output"]}\n'
                               f'Dòng khớp: {report["matched_rows"]}; Dòng lệch: {report["mismatch_rows"]} ({report["cells_mismatch"]} ô); '
                               f'Thiếu trong file đối chiếu: {report["missing_rows"]}; Khóa trùng phía đối chiếu: {report["duplicate_ref_rows"]}; '
-                              f'Khóa chỉ có ở file đối chiếu: {report["extra_ref_rows"]}. File gốc không bị sửa.')
-                    messagebox.showinfo('Hoàn thành', f'Đã xuất báo cáo kiểm chứng:\n{report["output"]}')
+                              f'Khóa chỉ có ở file đối chiếu: {report["extra_ref_rows"]}. File gốc không bị sửa.\n'
+                              'Khi mở từ nút "Mở workbook kết quả", ứng dụng tạo bản CSV an toàn riêng trong .work/run-verify-open.')
+                    messagebox.showinfo(
+                        'Hoàn thành',
+                        f'Đã xuất báo cáo kiểm chứng (bản gốc đối chiếu):\n{report["output"]}\n\n'
+                        'Bấm "Mở workbook kết quả" để mở bản CSV an toàn cho bảng tính (giữ nguyên file gốc và hash).',
+                    )
+                    return
+                if report.get('action') == 'scan':
+                    self.status.set('Đã quét chất lượng xong! Bấm "Mở workbook kết quả" để mở bản CSV an toàn.')
+                    self.note(f'Báo cáo quét chất lượng (bản gốc): {report["output"]}\n'
+                              f'Tổng vấn đề: {report["issues_total"]} (Khóa trùng: {report["duplicate_rows"]}; '
+                              f'Khóa trống: {report["blank_key_rows"]}; Ô trống: {report["blank_cells"]}; '
+                              f'Ô lỗi Excel: {report["error_cells"]}; Thừa khoảng trắng: {report["whitespace_cells"]}). File gốc không bị sửa.\n'
+                              'Khi mở từ nút "Mở workbook kết quả", ứng dụng tạo bản CSV an toàn riêng trong .work/run-scan-open.')
+                    messagebox.showinfo(
+                        'Hoàn thành',
+                        f'Đã xuất báo cáo quét chất lượng (bản gốc):\n{report["output"]}\n\n'
+                        'Bấm "Mở workbook kết quả" để mở bản CSV an toàn cho bảng tính (giữ nguyên file gốc và hash).',
+                    )
+                    return
+                if report.get('action') == 'dedupe':
+                    self.status.set('Đã phân tích nghi trùng xong! Bấm "Mở workbook kết quả" để mở bản CSV an toàn.')
+                    self.note(f'Báo cáo nghi trùng (bản gốc): {report["output"]}\n'
+                              f'Số nhóm nghi trùng: {report["groups_total"]} ({report["rows_in_groups"]} dòng; '
+                              f'có xung đột cột ngoài: {report["conflict_groups"]}). File gốc không bị sửa.\n'
+                              'Khi mở từ nút "Mở workbook kết quả", ứng dụng tạo bản CSV an toàn riêng trong .work/run-dedupe-open.')
+                    messagebox.showinfo(
+                        'Hoàn thành',
+                        f'Đã xuất báo cáo nghi trùng (bản gốc):\n{report["output"]}\n\n'
+                        'Bấm "Mở workbook kết quả" để mở bản CSV an toàn cho bảng tính (giữ nguyên file gốc và hash).',
+                    )
+                    return
+                if report.get('action') == 'split':
+                    self.status.set('Đã tách file xong! Bấm "Mở workbook kết quả" để mở bản thư mục an toàn.')
+                    self.note(f'Thư mục tách file (bản gốc): {report["output"]}\n'
+                              f'Số file con: {len(report.get("files", []))}. File gốc không bị sửa.\n'
+                              'Khi mở từ nút "Mở workbook kết quả", ứng dụng tạo bản sao CSV an toàn trong .work/run-split-open.')
+                    messagebox.showinfo(
+                        'Hoàn thành',
+                        f'Đã tách file (bản gốc):\n{report["output"]}\n\n'
+                        'Bấm "Mở workbook kết quả" để mở thư mục CSV an toàn cho bảng tính (giữ nguyên bản gốc và hash).',
+                    )
                     return
                 self.status.set('Đã tạo workbook và đối soát thành công!')
                 self.note(f'Kết quả: {report["output"]}\nCông thức đối soát: {report["formula_checks"]}; file nguồn nguyên vẹn.\nPDF: {report["pdf_layout"]}')
@@ -4948,12 +5180,19 @@ def _build_app_class(tk, ttk, filedialog, messagebox):
                 if report['action'] == 'clean':
                     self.note(f'Đã làm sạch {report["changed_cells"]} ô trên sheet kết quả.')
                 messagebox.showinfo('Hoàn thành', f'Đã xuất bản bảng tính thành công:\n{report["output"]}')
-            work_title = 'Đang kiểm chứng đối chiếu…' if plan.get('action') == 'verify' else 'Đang tạo workbook, tính lại và đối soát trong Excel…'
+            work_title = {'verify': 'Đang kiểm chứng đối chiếu…',
+                          'scan': 'Đang quét chất lượng dữ liệu…',
+                          'dedupe': 'Đang phân tích các nhóm nghi trùng…'}.get(
+                              plan.get('action'), 'Đang tạo workbook, tính lại và đối soát trong Excel…')
             self.work(work_title, lambda: execute(source, reference, plan, export_pdf, approval_token=approval_token), finished)
 
         def open_result(self):
             if self.last_output and Path(self.last_output).exists():
-                os.startfile(self.last_output)
+                try:
+                    target = resolve_gui_open_path(self.last_output, self.last_action)
+                    os.startfile(str(target))
+                except (OSError, ValueError) as exc:
+                    messagebox.showerror('Mở kết quả', f'Không mở được tệp kết quả: {exc}')
             else:
                 messagebox.showinfo('Kết quả', 'Chưa có workbook kết quả.')
 

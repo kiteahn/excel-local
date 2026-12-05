@@ -2126,10 +2126,10 @@ def _nn_build_plan(action, prompt, source_columns, reference_columns):
                 'selected_columns': ', '.join(checked),
                 'message': f"Quét chất lượng dữ liệu theo khóa '{first}'."}
     if action == 'split':
-        if not first:
+        if not mentions:
             return None
-        return {'action': 'split', 'key': first, 'value': '', 'ref_key': '', 'ref_value': '',
-                'selected_columns': '', 'message': f"Tách file theo '{first}'."}
+        return {'action': 'split', 'key': mentions[0], 'value': '', 'ref_key': '', 'ref_value': '',
+                'selected_columns': '', 'message': f"Tách file theo '{mentions[0]}'."}
     if action == 'dedupe':
         if not first:
             return None
@@ -2138,6 +2138,71 @@ def _nn_build_plan(action, prompt, source_columns, reference_columns):
                 'selected_columns': ', '.join(extra), 'threshold': 0.85, 'fold_diacritics': True,
                 'message': f"Tìm các nhóm dòng nghi trùng theo '{first}' (chỉ phân tích, không xóa dòng nào)."}
     return None
+
+
+_SCAN_SUBJECT_RE = re.compile(r'\b(?:file|tep|bang|sheet|du lieu)\b')
+_SCAN_DEFECT_RE = re.compile(
+    r'(?:\b(?:co|bi)\s+(?:gi|chi|cho nao|cho mo|o nao|o mo|dong nao|dong mo|van de)?\s*'
+    r'(?:sai sot|sai|loi|bat thuong|van de)\b'
+    r'|\b(?:sai sot|sai|loi|bat thuong)\s+(?:gi|chi|nao|mo|cho nao|cho mo|o dau)\b)'
+)
+_SCAN_VETO_RE = re.compile(
+    r'\b(?:doi chieu|so sanh|so voi|voi file|voi bang|hai file|2 file|file kia|bang kia|file khac|danh muc|tham chieu|khop'
+    r'|sua|chinh sua|doi|thay doi|xoa|loai bo|fix|delete|remove|cap nhat|lam sach|chuan hoa'
+    r'|chinh ta|ngu phap|loi nhuan|loi ich|loi the|bang lai|bang cap'
+    r'|tai sao|vi sao|la gi|giai thich|huong dan'
+    r'|cong thuc|macro|vba|code|virus|mat khau|password|hack'
+    r'|email|mail|zalo|pdf|word|slide|bieu do|chart|sap xep|sort|dich|du bao|du doan|gop|merge|tach|chia|split'
+    r'|tong|dem|trung binh|binh quan|loc|filter|vlookup|lookup|tra cuu)\b'
+)
+
+
+def _dialect_scan_recovery(prompt: str, folded: str, source_columns, reference_columns) -> dict | None:
+    """Pass-2 deterministic recovery for regional/colloquial single-file defect
+    checks (e.g. 'file ni có chi sai không rứa', 'bảng này có lỗi gì hông').
+    Read-only scan only; yields on mutation, two-file comparison, OOS/Q&A,
+    diacritic homographs (lợi/lời/sài/bằng), or ambiguous column mentions.
+    """
+    if not source_columns:
+        return None
+    if not (_SCAN_SUBJECT_RE.search(folded) and _SCAN_DEFECT_RE.search(folded)):
+        return None
+    if _SCAN_VETO_RE.search(folded):
+        return None
+    p_lower = (prompt or '').strip().lower()
+    if (re.search(r'\b(bằng|băng)\b', p_lower)
+            and not re.search(r'\b(file|tệp|bảng|sheet|dữ liệu)\b', p_lower)):
+        return None
+    if (re.search(r'\b(lợi|lời|sài)\b', p_lower)
+            and not re.search(r'\b(lỗi|sai|bất thường|vấn đề)\b', p_lower)):
+        return None
+    import nn_router
+    mentions = nn_router.mentioned_columns(prompt, source_columns)
+    if not mentions and nn_router.ambiguous_mentions(prompt, source_columns):
+        return None
+
+    def is_key_col(col: str) -> bool:
+        low = col.strip().lower()
+        if any(tok in low for tok in ('mã', 'khóa')):
+            return True
+        return bool(re.search(r'\b(?:ma|id|code|key)\b', clean_col_key(col)))
+
+    key = next((c for c in mentions if is_key_col(c)), '')
+    if not key:
+        key = next((c for c in source_columns if is_key_col(c)), '')
+    if not key:
+        key = source_columns[0]
+    checked = [c for c in mentions if c != key] or [c for c in source_columns if c != key]
+    checked = checked[:20]
+    return {
+        'action': 'scan',
+        'key': key,
+        'value': '',
+        'ref_key': '',
+        'ref_value': '',
+        'selected_columns': ', '.join(checked),
+        'message': f"Quét chất lượng dữ liệu theo khóa '{key}', kiểm tra các cột: {', '.join(checked) if checked else '(chỉ khóa)'}.",
+    }
 
 
 def _nn_recovery(prompt, source_columns, reference_columns):
@@ -2164,7 +2229,7 @@ def _nn_recovery(prompt, source_columns, reference_columns):
     # phrases are never spreadsheet actions — answer with an honest
     # clarification (INTEL-4) instead of silently falling through:
     # the request is unsupported no matter which engine reads it.
-    if any(p in folded for p in ('nhan tin', 'goi dien', 'ma qr', 'ma vach',
+    if (any(p in folded for p in ('nhan tin', 'goi dien', 'ma qr', 'ma vach',
                                   'du doan', 'du bao', 'kiem tra chinh ta',
                                   'can le', 'in dam', 'doi ten cot',
                                   'gop hai file', 'chup anh man hinh', 'chup man hinh',
@@ -2172,11 +2237,13 @@ def _nn_recovery(prompt, source_columns, reference_columns):
                                   'thuyet trinh', 'lam slide', 'tao slide',
                                   'cong thuc', 'hack', 'crack', 'xam nhap',
                                   'tan cong', 'doi diem', 'sua diem',
-                                  'mo youtube', 'viet bai van')):
+                                  'mo youtube', 'viet bai van',
+                                  'sua loi', 'sua du lieu', 'chinh sua'))
+            or re.search(r'\b(?:loi|sai)\b[^.]{0,20}\bsua\b', folded)):
         return {
             'action': 'clarify', 'key': '', 'value': '', 'ref_key': '', 'ref_value': '',
             'message': (
-                'Yêu cầu này nằm ngoài các tác vụ bảng tính mà hệ thống hỗ trợ (đối chiếu, tổng hợp, lọc, làm sạch, kiểm chứng, quét dữ liệu, tách file, nghi trùng).\\n'
+                'Yêu cầu này nằm ngoài các tác vụ bảng tính mà hệ thống hỗ trợ (đối chiếu, tổng hợp, lọc, làm sạch, kiểm chứng, quét dữ liệu, tách file, nghi trùng).\n'
                 'Bạn thử diễn đạt lại theo một tác vụ dữ liệu cụ thể, hoặc chọn nhanh một gợi ý phía trên ô nhập.'
             )
         }
@@ -2184,9 +2251,9 @@ def _nn_recovery(prompt, source_columns, reference_columns):
         return {
             'action': 'clarify', 'key': '', 'value': '', 'ref_key': '', 'ref_value': '',
             'message': (
-                'Bạn muốn kiểm tra trùng theo cách nào?\\n'
-                '1. Trùng khớp chính xác theo khóa: dùng \"Quét dữ liệu (Scan)\".\\n'
-                '2. Nghi trùng gần giống (sai chính tả, thiếu dấu): dùng \"Nghi trùng (Dedupe)\".'
+                'Bạn muốn kiểm tra trùng theo cách nào?\n'
+                '1. Trùng khớp chính xác theo khóa: dùng "Quét dữ liệu (Scan)".\n'
+                '2. Nghi trùng gần giống (sai chính tả, thiếu dấu): dùng "Nghi trùng (Dedupe)".'
             )
         }
     # Short/social/gibberish inputs must never become actions
@@ -2203,10 +2270,10 @@ def _nn_recovery(prompt, source_columns, reference_columns):
                                   'tinh nang gi', 'ban lam duoc')):
         return None
     _DOMAIN = {'loc', 'tong', 'tach', 'chia', 'ghep', 'doi', 'chieu', 'kiem',
-               'tra', 'xoa', 'sach', 'trung', 'file', 'bang', 'cot', 'dong',
-               'lieu', 'diem', 'luong', 'nhom', 'theo', 'ma', 'ten', 'gia',
-               'thanh', 'tien', 'trang', 'thai', 'hang', 'khach', 'pham',
-               'sinh', 'vien', 'nhan', 'phong', 'lop', 'scan', 'check',
+               'tra', 'xoa', 'sach', 'trung', 'file', 'tep', 'bang', 'sheet',
+               'cot', 'dong', 'lieu', 'diem', 'luong', 'nhom', 'theo', 'ma',
+               'ten', 'gia', 'thanh', 'tien', 'trang', 'thai', 'hang', 'khach',
+               'pham', 'sinh', 'vien', 'nhan', 'phong', 'lop', 'scan', 'check',
                'split', 'merge', 'filter', 'data', 'quality', 'duplicate',
                'don', 'giao', 'mua', 'ban', 'kho', 'ton', 'doanh', 'thu',
                'xuat', 'nhap', 'no', 'cong'}
@@ -2220,6 +2287,9 @@ def _nn_recovery(prompt, source_columns, reference_columns):
                 'Trong ô chat, bạn có thể ra lệnh: đối chiếu, tổng hợp, lọc, làm sạch, kiểm chứng, quét dữ liệu, tách file, nghi trùng.'
             )
         }
+    dialect_scan = _dialect_scan_recovery(prompt, folded, source_columns, reference_columns)
+    if dialect_scan is not None:
+        return dialect_scan
     # CTO direction B: kNN is the primary recovery voter when the
     # config flag is on; the MLP stays as the secondary voter. A
     # kNN prediction that passes its gates but cannot fill its

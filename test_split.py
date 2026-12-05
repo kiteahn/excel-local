@@ -7,7 +7,9 @@ counts sum back to the source, source file byte-identical.
 
 Run: python3 -X utf8 test_split.py
 """
+import csv
 import hashlib
+import io
 import json
 import sys
 import tempfile
@@ -133,5 +135,93 @@ with tempfile.TemporaryDirectory() as td:
        (out_dir / (subdir.name + '.json')).exists() and report['source_unchanged'] is True and sha(src) == h0)
     a1 = (subdir / 'A1.csv').read_text(encoding='utf-8-sig')
     ok('P-21 group file holds both normalized members', 'An' in a1 and 'Bình' in a1)
+
+    print('--- Desktop GUI safe-open boundary for split folders ---')
+    inj_src = base / 'split_inj.csv'
+    with open(inj_src, 'w', encoding='utf-8-sig', newline='') as fh:
+        csv.writer(fh).writerows([
+            ['Lớp', '=Cot_Gia', 'Ghi_chu', 'So_am'],
+            ['A1', '=1+1', '+CMD|test', '-12.5'],
+            ['A1', '@SUM(A1)', '-2+3', '-500.000'],
+            ['A2', '\t=1', 'binh thuong', '8.5'],
+        ])
+    inj_snap = app.inspect_file(inj_src)
+    inj_out = base / 'inj_out'
+    inj_pv = app.preview_plan(inj_snap, None, {'action': 'split', 'key': 'Lớp'}, output_dir=inj_out)
+    inj_rep = app.execute(inj_snap, None, {'action': 'split', 'key': 'Lớp'}, output_dir=inj_out, approval_token=inj_pv['approval_token'])
+    raw_sp_dir = Path(inj_rep['output'])
+    raw_snap_bytes = {p.name: p.read_bytes() for p in sorted(raw_sp_dir.iterdir()) if p.is_file()}
+    orig_work = app.WORK
+    app.WORK = base / 'work_split_safe'
+    try:
+        safe_sp_dir = app.resolve_gui_open_path(raw_sp_dir, 'split')
+        safe_sp_reused = app.resolve_gui_open_path(raw_sp_dir, 'split')
+        sa1 = list(csv.reader(io.StringIO((safe_sp_dir / 'A1.csv').read_bytes().decode('utf-8-sig'), newline='')))
+        sa2 = list(csv.reader(io.StringIO((safe_sp_dir / 'A2.csv').read_bytes().decode('utf-8-sig'), newline='')))
+        ok('P-22 split safe-open neutralizes formula headers/cells, keeps numbers, index.json & raw dir untouched',
+           safe_sp_dir != raw_sp_dir and safe_sp_reused == safe_sp_dir
+           and sa1[0] == ['Lớp', "'=Cot_Gia", 'Ghi_chu', 'So_am']
+           and sa1[1] == ['A1', "'=1+1", "'+CMD|test", '-12.5']
+           and sa1[2] == ['A1', "'@SUM(A1)", "'-2+3", '-500.000']
+           and sa2[1] == ['A2', "'\t=1", 'binh thuong', '8.5']
+           and (safe_sp_dir / 'index.json').read_bytes() == raw_snap_bytes['index.json']
+           and {p.name: p.read_bytes() for p in sorted(raw_sp_dir.iterdir()) if p.is_file()} == raw_snap_bytes
+           and sha(raw_sp_dir / 'index.json') == inj_rep['output_sha256'])
+
+        # Same-basename split folders in different parent directories must stay isolated
+        sp_a = base / 'sp_a' / 'same_split'
+        sp_b = base / 'sp_b' / 'same_split'
+        sp_a.mkdir(parents=True)
+        sp_b.mkdir(parents=True)
+        for folder, val in ((sp_a, '=1+1'), (sp_b, '-9+9')):
+            with open(folder / 'G.csv', 'w', encoding='utf-8-sig', newline='') as fh:
+                csv.writer(fh).writerows([['Lớp', 'Val'], ['G', val]])
+        out_a = app.resolve_gui_open_path(sp_a, 'split')
+        out_b = app.resolve_gui_open_path(sp_b, 'split')
+        ok('P-23 two split folders with same basename stay isolated',
+           out_a != out_b
+           and "'=1+1" in (out_a / 'G.csv').read_text(encoding='utf-8-sig')
+           and "'-9+9" in (out_b / 'G.csv').read_text(encoding='utf-8-sig'))
+
+        # Windows lock fallback inside safe_split_dir_for_open
+        orig_replace = app.os.replace
+        def fail_replace(_s, _d):
+            raise PermissionError('simulated lock')
+        app.os.replace = fail_replace
+        try:
+            locked_dir = app.safe_split_dir_for_open(raw_sp_dir, safe_dir=base / 'locked_split_root')
+        finally:
+            app.os.replace = orig_replace
+        ok('P-24 split safe-open falls back to sibling folder when file is locked',
+           locked_dir.is_dir() and locked_dir.name != safe_sp_dir.name
+           and (locked_dir / 'A1.csv').read_bytes() == (safe_sp_dir / 'A1.csv').read_bytes())
+
+        # Headless App.open_result wiring for split folder
+        had_sf = hasattr(app.os, 'startfile')
+        orig_sf = getattr(app.os, 'startfile', None)
+        opened = []
+        app.os.startfile = lambda p: opened.append(str(p))
+        class _StubMB:
+            errors = []
+            infos = []
+            @classmethod
+            def showerror(cls, t, m): cls.errors.append((t, m))
+            @classmethod
+            def showinfo(cls, t, m): cls.infos.append((t, m))
+        try:
+            AppCls = app._build_app_class(None, None, None, _StubMB)
+            inst = object.__new__(AppCls)
+            inst.last_output = str(raw_sp_dir)
+            inst.last_action = 'split'
+            inst.open_result()
+        finally:
+            if had_sf:
+                app.os.startfile = orig_sf
+            elif hasattr(app.os, 'startfile'):
+                delattr(app.os, 'startfile')
+        ok('P-25 App.open_result opens safe mirror folder for split and leaves raw folder untouched',
+           len(opened) == 1 and Path(opened[0]) == safe_sp_dir and not _StubMB.errors)
+    finally:
+        app.WORK = orig_work
 
 print(f'\nAll {PASS} split checks passed.')

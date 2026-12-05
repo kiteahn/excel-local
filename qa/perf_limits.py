@@ -7,7 +7,10 @@ Windows peak memory remains an M3 item).
 
 Run: python3 -X utf8 qa/perf_limits.py
 """
-import resource
+try:
+    import resource
+except ImportError:
+    resource = None
 import sys
 import tempfile
 import time
@@ -18,7 +21,34 @@ import app  # noqa: E402
 
 
 def rss_mb():
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+    if resource is not None:
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+    # Windows fallback using stdlib ctypes K32GetProcessMemoryInfo (PeakWorkingSetSize).
+    import ctypes
+
+    class _PMC(ctypes.Structure):
+        _fields_ = [
+            ('cb', ctypes.c_uint32),
+            ('PageFaultCount', ctypes.c_uint32),
+            ('PeakWorkingSetSize', ctypes.c_size_t),
+            ('WorkingSetSize', ctypes.c_size_t),
+            ('QuotaPeakPagedPoolUsage', ctypes.c_size_t),
+            ('QuotaPagedPoolUsage', ctypes.c_size_t),
+            ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t),
+            ('QuotaNonPagedPoolUsage', ctypes.c_size_t),
+            ('PagefileUsage', ctypes.c_size_t),
+            ('PeakPagefileUsage', ctypes.c_size_t),
+        ]
+
+    pmc = _PMC()
+    pmc.cb = ctypes.sizeof(_PMC)
+    k32 = ctypes.windll.kernel32
+    k32.GetCurrentProcess.restype = ctypes.c_void_p
+    k32.K32GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
+    k32.K32GetProcessMemoryInfo.restype = ctypes.c_int
+    if k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(pmc), pmc.cb):
+        return pmc.PeakWorkingSetSize / (1024 * 1024)
+    return 0.0
 
 
 with tempfile.TemporaryDirectory() as td:

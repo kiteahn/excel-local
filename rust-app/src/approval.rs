@@ -2,8 +2,11 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
+
+static REPORT_NONCE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 use chrono::Local;
 use csv::WriterBuilder;
@@ -238,7 +241,8 @@ pub fn execute_verify(
         .duration_since(UNIX_EPOCH)
         .map_err(|error| error.to_string())?
         .as_nanos();
-    let material = format!("{nonce}:{}:{}", std::process::id(), source.hash);
+    let seq = REPORT_NONCE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let material = format!("{nonce}:{seq}:{}:{}", std::process::id(), source.hash);
     let short = format!("{:x}", Sha256::digest(material.as_bytes()));
     let basename = format!("{timestamp}_verify_{}", &short[..8]);
     let csv_target = resolved_output.join(format!("{basename}.csv"));
@@ -430,11 +434,17 @@ mod tests {
     struct TempDir(PathBuf);
     impl TempDir {
         fn new() -> Self {
+            static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
             let nonce = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
                 .as_nanos();
-            let path = std::env::temp_dir().join(format!("excel-local-rust-verify-{nonce}"));
+            let seq = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "excel-local-rust-verify-{}-{}-{nonce}",
+                std::process::id(),
+                seq
+            ));
             fs::create_dir_all(&path).unwrap();
             Self(path)
         }
@@ -564,5 +574,10 @@ mod tests {
             "\u{feff}Dòng,Khóa,Cột,Giá trị file gốc,Giá trị file đối chiếu,Kết quả\r\n3,SV02,Điểm,9,9.5,Lệch\r\n,sv03,,,,Chỉ có trong file đối chiếu\r\n".as_bytes()
         );
         assert!(csv_path.with_extension("json").exists());
+
+        // Rapid back-to-back execute_verify on Windows timer granularity must produce distinct filenames.
+        let report2 =
+            execute_verify(&plan, &source, Some(&reference), false, &output, token).unwrap();
+        assert_ne!(report["output"], report2["output"]);
     }
 }
