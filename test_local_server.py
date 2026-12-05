@@ -1080,6 +1080,35 @@ def run():
         ok('S-60 Web UI v1.7 links ?format=xlsx for CSV-producing runs',
            '/download?format=xlsx' in ui_html)
 
+        # 34. ?format=xlsx enforces streaming row cap (413) cleanly
+        orig_xlsx_cap = local_server.XLSX_EXPORT_MAX_ROWS
+        local_server.XLSX_EXPORT_MAX_ROWS = 2
+        try:
+            too_many = client.get(f"/api/runs/{pv_mj['run_id']}/download?format=xlsx")
+        finally:
+            local_server.XLSX_EXPORT_MAX_ROWS = orig_xlsx_cap
+        ok('S-61 ?format=xlsx enforces XLSX_EXPORT_MAX_ROWS with HTTP 413 instead of OOM',
+           too_many.status_code == 413)
+
+        # 35. Batch execution deadline stops cleanly and reports duration_ms
+        orig_batch_to = local_server.BATCH_EXEC_TIMEOUT_SECONDS
+        local_server.BATCH_EXEC_TIMEOUT_SECONDS = -1.0
+        try:
+            pv_bto = client.post('/api/jobs/batch/preview', json={'action': 'scan', 'file_ids': [id_bf1, id_bf2], 'plan': bs_plan})
+            assert pv_bto.status_code == 200, pv_bto.text
+            ex_bto = client.post('/api/jobs/execute', json={'run_id': pv_bto.json()['run_id'], 'approval_token': pv_bto.json()['approval_token']})
+            det_bto = client.get(f"/api/runs/{pv_bto.json()['run_id']}").json()
+        finally:
+            local_server.BATCH_EXEC_TIMEOUT_SECONDS = orig_batch_to
+        ok('S-62 batch execution enforces BATCH_EXEC_TIMEOUT_SECONDS cleanly and returns duration_ms',
+           ex_bto.status_code == 200 and isinstance(ex_bto.json().get('duration_ms'), (int, float))
+           and ex_bto.json()['stats'] == {'files_processed': 2, 'succeeded': 0, 'failed': 2}
+           and all('Vượt thời hạn xử lý batch' in r.get('error', '') for r in det_bto['report']['results']))
+
+        # 36. Non-blocking upload threadpool + Web UI AbortController timeout guard
+        ok('S-63 Web UI enforces AbortController fetch timeout (timeoutMs)',
+           'AbortController' in ui_html and 'timeoutMs: 120000' in ui_html and 'timeoutMs: 60000' in ui_html)
+
     excel_app.WORK = orig_work
     print(f'\nAll {len(CHECKS)} local-server checks passed.')
 

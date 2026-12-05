@@ -1692,12 +1692,49 @@ def run_dedupe(source, plan):
             x = parent[x]
         return x
 
+    # Precompute bigram dicts & lengths once per live row so the window loop
+    # never rebuilds Counters per pair and skips mathematically impossible pairs.
+    bg_dicts = {}
+    bg_lens = {}
+    for i in live:
+        s = strings[i]
+        slen = len(s)
+        if slen < 2:
+            bg_dicts[i] = None
+            bg_lens[i] = 0
+        else:
+            d = {}
+            for k in range(slen - 1):
+                g = s[k:k + 2]
+                d[g] = d.get(g, 0) + 1
+            bg_dicts[i] = d
+            bg_lens[i] = slen - 1
+
     edges = []
     comparisons = 0
     for pos, i in enumerate(order):
+        si = strings[i]
+        ca = bg_dicts[i]
+        la = bg_lens[i]
         for j in order[pos + 1: pos + 1 + DEDUPE_WINDOW]:
             comparisons += 1
-            score = _dice_multiset(strings[i], strings[j])
+            sj = strings[j]
+            if si == sj:
+                score = 1.0
+            else:
+                lb = bg_lens[j]
+                if la == 0 or lb == 0:
+                    continue
+                if 2 * (la if la < lb else lb) + 1e-12 < threshold * (la + lb):
+                    continue
+                cb = bg_dicts[j]
+                small, big = (ca, cb) if len(ca) <= len(cb) else (cb, ca)
+                inter = 0
+                for g, cnt in small.items():
+                    bc = big.get(g)
+                    if bc:
+                        inter += cnt if cnt < bc else bc
+                score = 2 * inter / (la + lb)
             if score >= threshold:
                 edges.append((i, j, score))
                 ri, rj = find(i), find(j)

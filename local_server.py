@@ -27,6 +27,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 import ai_client
 import app as excel_app
@@ -42,6 +43,8 @@ LOGIN_WINDOW_SECONDS = 60.0
 HEADLESS_WORKBOOK_ACTIONS = frozenset(('lookup', 'summary', 'clean', 'filter'))
 BATCH_ACTIONS = frozenset(('verify', 'scan'))
 BATCH_MAX_FILES = 50
+BATCH_EXEC_TIMEOUT_SECONDS = 120.0
+XLSX_EXPORT_MAX_ROWS = 50_000
 # Reuse app.py's stdlib sanitizer so Web download and Desktop GUI share one rule set.
 _neutralize_csv_cell = excel_app._neutralize_verify_csv_cell
 _sanitize_verify_csv_bytes = excel_app.sanitize_verify_csv_bytes
@@ -211,34 +214,50 @@ def _execute_workbook_headless(
 _PLAIN_NUM_RE = re.compile(r'^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$')
 
 
-def _csv_to_safe_xlsx_bytes(raw_csv: bytes, sheet_title: str = 'Bao_cao') -> bytes:
-    """Convert a canonical CSV report to a safe .xlsx workbook where all text
-    cells (including formula-shaped strings like '=1+1', '+CMD|test', '@SUM')
-    are stored explicitly as inlineStr (data_type='s', zero <f> tags, no
-    visible leading apostrophe), while plain numeric values remain real Excel
-    numbers and leading-zero codes stay text. Never modifies the canonical CSV.
+def _csv_to_safe_xlsx_bytes(raw_csv: bytes, sheet_title: str = 'Bao_cao', max_rows: int | None = None) -> bytes:
+    """Convert a canonical CSV report to a safe .xlsx workbook using streaming
+    write_only=True where all text cells (including formula-shaped strings like
+    '=1+1', '+CMD|test', '@SUM') are stored explicitly as inlineStr
+    (data_type='s', zero <f> tags, no visible leading apostrophe), while plain
+    numeric values remain real Excel numbers and leading-zero codes stay text.
+    Never modifies the canonical CSV.
     """
     import openpyxl
+    from openpyxl.cell import WriteOnlyCell
 
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = re.sub(r'[:\\/?*\[\]]+', '_', sheet_title)[:31] or 'Bao_cao'
+    row_limit = XLSX_EXPORT_MAX_ROWS if max_rows is None else max_rows
     text = raw_csv.decode('utf-8-sig')
-    for r_idx, row in enumerate(csv.reader(io.StringIO(text, newline='')), 1):
-        for c_idx, val in enumerate(row, 1):
-            if val == '':
-                continue
-            if r_idx > 1 and _PLAIN_NUM_RE.fullmatch(val):
-                num = float(val) if ('.' in val or 'e' in val or 'E' in val) else int(val)
-                ws.cell(r_idx, c_idx, num)
-            else:
-                cell = ws.cell(r_idx, c_idx)
-                cell.value = val
-                cell.data_type = 's'
-    ws.freeze_panes = 'A2'
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    # Pre-check row limit before opening openpyxl write_only temp stream so
+    # an over-limit request never leaks an unclosed openpyxl temp handle on Windows.
+    row_count = sum(1 for _ in csv.reader(io.StringIO(text, newline='')))
+    if max(0, row_count - 1) > row_limit:
+        raise OverflowError(
+            f'Báo cáo vượt quá {row_limit:,} dòng để chuyển đổi XLSX trực tiếp; hãy tải bản CSV an toàn.'
+        )
+    wb = openpyxl.Workbook(write_only=True)
+    try:
+        ws = wb.create_sheet(title=re.sub(r'[:\\/?*\[\]]+', '_', sheet_title)[:31] or 'Bao_cao')
+        ws.freeze_panes = 'A2'
+        for r_idx, row in enumerate(csv.reader(io.StringIO(text, newline='')), 1):
+            out_row = []
+            for val in row:
+                if val == '':
+                    out_row.append(None)
+                elif r_idx > 1 and _PLAIN_NUM_RE.fullmatch(val):
+                    num = float(val) if ('.' in val or 'e' in val or 'E' in val) else int(val)
+                    out_row.append(num)
+                elif val.startswith('='):
+                    cell = WriteOnlyCell(ws, val)
+                    cell.data_type = 's'
+                    out_row.append(cell)
+                else:
+                    out_row.append(val)
+            ws.append(out_row)
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+    finally:
+        wb.close()
 
 
 def _build_run_report_pdf(run_row: sqlite3.Row, report_detail: dict | None, target: Path) -> bytes:
@@ -622,7 +641,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail='File lưu trữ trên đĩa không còn tồn tại.')
         return row
 
-    api = FastAPI(title='Excel Local Lazy — Private Server', version='1.7.0')
+    api = FastAPI(title='Excel Local Lazy — Private Server', version='1.8.0')
     login_fails: dict[tuple[str, str], list[float]] = {}
     login_lock = threading.Lock()
 
@@ -843,13 +862,19 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail='File tải lên đang rỗng.')
         if len(raw) > MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail='File vượt quá giới hạn 25 MB.')
-        dest.write_bytes(raw)
+        def _store_and_inspect() -> tuple[dict, str]:
+            dest.write_bytes(raw)
+            try:
+                s = _inspect_uploaded(dest)
+            except Exception:
+                dest.unlink(missing_ok=True)
+                raise
+            return s, excel_app.file_hash(dest)
+
         try:
-            snap = _inspect_uploaded(dest)
+            snap, file_sha = await run_in_threadpool(_store_and_inspect)
         except Exception as exc:
-            dest.unlink(missing_ok=True)
             raise HTTPException(status_code=400, detail=f'File không hợp lệ: {exc}')
-        file_sha = excel_app.file_hash(dest)
         conn = db_conn()
         try:
             cur = conn.execute(
@@ -1290,6 +1315,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             conn.close()
 
         user_out_dir = outputs_dir / str(user['id'])
+        exec_started = time.monotonic()
         try:
             user_out_dir.mkdir(parents=True, exist_ok=True)
             if run_row['action'] == 'merge':
@@ -1321,7 +1347,16 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                 failed = 0
                 try:
                     tmp_dir_b.mkdir(parents=True, exist_ok=False)
+                    batch_started = time.monotonic()
                     for idx_b, frow in enumerate(batch_file_rows, 1):
+                        if time.monotonic() - batch_started > BATCH_EXEC_TIMEOUT_SECONDS:
+                            failed += 1
+                            per_file.append({
+                                'index': idx_b, 'file_id': frow['id'], 'orig_name': frow['orig_name'],
+                                'status': 'failed',
+                                'error': f'Vượt thời hạn xử lý batch ({int(BATCH_EXEC_TIMEOUT_SECONDS)}s).',
+                            })
+                            continue
                         try:
                             snap = _inspect_uploaded(Path(frow['stored_path']), batch_meta.get('sheet', ''), batch_meta.get('header_row', 1))
                             sub_plan = dict(batch_meta['plan'], action=act)
@@ -1411,6 +1446,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             'output_path': Path(out_path).name if out_path else '',
             'stats': stats,
             'replayed': False,
+            'duration_ms': round((time.monotonic() - exec_started) * 1000, 1),
         }
 
     @api.get('/api/runs')
@@ -1603,8 +1639,12 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         ):
             if format.strip().lower() == 'xlsx':
                 safe_xlsx = re.sub(r'["\r\n]', '', target.stem + '.xlsx')
+                try:
+                    xlsx_bytes = _csv_to_safe_xlsx_bytes(target.read_bytes(), sheet_title=row['action'])
+                except OverflowError as exc:
+                    raise HTTPException(status_code=413, detail=str(exc))
                 return Response(
-                    content=_csv_to_safe_xlsx_bytes(target.read_bytes(), sheet_title=row['action']),
+                    content=xlsx_bytes,
                     media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                     headers={'Content-Disposition': f'attachment; filename="{safe_xlsx}"'},
                 )
@@ -1887,10 +1927,22 @@ _WEB_UI_HTML = """<!doctype html>
 let hasUsers = true, lastPreview = null, execBusy = false, loadedTemplates = [], loadedFiles = [], activeF6b = null, currentUser = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(url, opts={}) {
-  const r = await fetch(url, { credentials: 'same-origin', ...opts });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.detail || r.statusText);
-  return data;
+  const { timeoutMs = 30000, ...fetchOpts } = opts;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, { credentials: 'same-origin', signal: ctrl.signal, ...fetchOpts });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || r.statusText);
+    return data;
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      throw new Error(`Hết thời gian chờ phản hồi (${Math.round(timeoutMs / 1000)}s). Hãy kiểm tra lại tab Lịch sử chạy.`);
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 async function boot() {
   const st = await api('/api/auth/bootstrap-status');
@@ -1941,7 +1993,7 @@ async function uploadFile() {
   if (!f) return;
   const fd = new FormData(); fd.append('file', f);
   try {
-    const r = await api('/api/files/upload', { method:'POST', body: fd });
+    const r = await api('/api/files/upload', { method:'POST', body: fd, timeoutMs: 60000 });
     document.getElementById('jobMsg').textContent = `Đã nạp ${r.orig_name} (${r.row_count} dòng)`;
     await loadFiles();
   } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi nạp: ' + e.message; }
@@ -2095,7 +2147,7 @@ async function executeJob() {
   document.getElementById('jobMsg').textContent = `Đang thực thi Run #${lastPreview.run_id}...`;
   try {
     const res = await api('/api/jobs/execute', {
-      method:'POST', headers:{'Content-Type':'application/json'},
+      method:'POST', headers:{'Content-Type':'application/json'}, timeoutMs: 120000,
       body: JSON.stringify({ run_id: lastPreview.run_id, approval_token: lastPreview.approval_token })
     });
     document.getElementById('jobMsg').textContent = res.replayed

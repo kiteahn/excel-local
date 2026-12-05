@@ -500,12 +500,12 @@ def ensure_runtime():
         if not pid_file.exists() or not pid_file.read_text(encoding='utf-8-sig').strip().isdigit():
             raise ValueError('Dịch vụ tại cổng 11435 chưa được nhận diện là runtime của ứng dụng.')
         owned_pid = pid_file.read_text(encoding='utf-8-sig').strip()
-        netstat = subprocess.check_output(['netstat.exe', '-ano', '-p', 'tcp'], text=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        netstat = subprocess.check_output(['netstat.exe', '-ano', '-p', 'tcp'], text=True, timeout=5, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         listeners = [line.split() for line in netstat.splitlines() if '127.0.0.1:11435' in line and 'LISTENING' in line]
         if not listeners or any(line[-1] != owned_pid for line in listeners):
             raise ValueError('PID dịch vụ local không khớp runtime đã khởi động.')
         return
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except (urllib.error.URLError, TimeoutError, OSError, subprocess.SubprocessError):
         pass
     model_dir = ROOT / 'runtime' / 'models'
     model_dir.mkdir(parents=True, exist_ok=True)
@@ -1696,7 +1696,7 @@ def _dedupe_plan(p_lower: str, source_columns) -> dict | None:
 # partial execution to worry about. Equivalence of the two engines is
 # proven offline by rust-core/plan_equivalence.py (golden + fuzz cases).
 _RUST_PLAN_MISS = object()
-RUST_PLAN_TIMEOUT = 10
+RUST_PLAN_TIMEOUT = 5
 
 
 def _rust_plan_enabled() -> bool:
