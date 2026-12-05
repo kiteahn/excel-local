@@ -149,4 +149,54 @@ with tempfile.TemporaryDirectory() as td:
                       approval_token=prev_b['approval_token'])
     ok('E-18 a fresh preview + token for file B executes normally', Path(rep['output']).exists())
 
+    print('--- atomic CSV+JSON report publication (verify/scan/dedupe/split) ---')
+    v_src = base / 'av_src.csv'
+    v_ref = base / 'av_ref.csv'
+    v_src.write_text('Mã,Tên,Điểm\nSV01,An,8\nSV01,An,8\nSV02,Bình,9\n', encoding='utf-8')
+    v_ref.write_text('Mã,Tên,Điểm\nSV01,An,8\nSV02,Bình,7\n', encoding='utf-8')
+    v_snap = app.inspect_file(v_src)
+    r_snap = app.inspect_file(v_ref)
+
+    real_write_text = Path.write_text
+
+    def fail_report_json(self, *a, **kw):
+        if '.json.tmp-' in self.name:
+            raise OSError('simulated json report failure')
+        return real_write_text(self, *a, **kw)
+
+    atomic_cases = [
+        ('E-19 verify JSON failure cleans orphan CSV & temp',
+         v_snap, r_snap, {'action': 'verify', 'key': 'Mã', 'ref_key': 'Mã', 'selected_columns': 'Điểm'}),
+        ('E-20 scan JSON failure cleans orphan CSV & temp',
+         v_snap, None, {'action': 'scan', 'key': 'Mã', 'selected_columns': 'Tên'}),
+        ('E-21 dedupe JSON failure cleans orphan CSV & temp',
+         v_snap, None, {'action': 'dedupe', 'key': 'Mã', 'selected_columns': 'Tên'}),
+        ('E-22 split JSON failure cleans orphan folder & temp',
+         v_snap, None, {'action': 'split', 'key': 'Mã'}),
+    ]
+    for label, s_arg, r_arg, p_arg in atomic_cases:
+        aout = base / ('aout_' + p_arg['action'])
+        prev = app.preview_plan(s_arg, r_arg, dict(p_arg), output_dir=aout)
+        with mock.patch.object(Path, 'write_text', fail_report_json):
+            raised = False
+            try:
+                app.execute(s_arg, r_arg, dict(p_arg), output_dir=aout, approval_token=prev['approval_token'])
+            except OSError:
+                raised = True
+        leftovers = list(aout.iterdir()) if aout.exists() else []
+        ok(label, raised and leftovers == [])
+
+    # Also verify mid-write CSV failure cleans its sibling .tmp file and leaves no final CSV.
+    csv_out = base / 'aout_csv_fail'
+    prev_csv = app.preview_plan(v_snap, None, {'action': 'scan', 'key': 'Mã', 'selected_columns': 'Tên'}, output_dir=csv_out)
+    with mock.patch.object(app.csv, 'writer', side_effect=OSError('simulated csv write failure')):
+        raised_csv = False
+        try:
+            app.execute(v_snap, None, {'action': 'scan', 'key': 'Mã', 'selected_columns': 'Tên'},
+                        output_dir=csv_out, approval_token=prev_csv['approval_token'])
+        except OSError:
+            raised_csv = True
+    ok('E-23 scan CSV mid-write failure leaves output directory empty',
+       raised_csv and (not csv_out.exists() or list(csv_out.iterdir()) == []))
+
 print(f'\nAll {PASS} CTO M1 edge checks passed.')

@@ -3144,6 +3144,38 @@ def execute(source, reference, plan, export_pdf=False, output_dir=OUTPUT, *, app
     return report
 
 
+def _write_csv_atomic(target, rows):
+    target = Path(target)
+    tmp = target.with_name(target.name + f'.tmp-{uuid.uuid4().hex[:6]}')
+    try:
+        with open(tmp, 'w', encoding='utf-8-sig', newline='') as handle:
+            writer = csv.writer(handle)
+            for row in rows:
+                writer.writerow(row)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, target)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _write_report_json_atomic(json_target, report, artifact_target):
+    json_target = Path(json_target)
+    tmp = json_target.with_name(json_target.name + f'.tmp-{uuid.uuid4().hex[:6]}')
+    try:
+        tmp.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+        os.replace(tmp, json_target)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        artifact = Path(artifact_target)
+        if artifact.is_dir():
+            shutil.rmtree(artifact, ignore_errors=True)
+        else:
+            artifact.unlink(missing_ok=True)
+        raise
+
+
 def _execute_impl(source, reference, plan, export_pdf=False, output_dir=OUTPUT, *, approval_token, _verify_cache=None):
     validate_plan(plan, source, reference)
     reference = reference if plan['action'] in ('lookup', 'verify') else None
@@ -3163,16 +3195,14 @@ def _execute_impl(source, reference, plan, export_pdf=False, output_dir=OUTPUT, 
         csv_target = output_dir / (basename + '.csv')
         rust_report, rust_state = _rust_verify_report(source, reference, plan, approval_token, csv_target, token)
         if rust_report is not None:
-            (output_dir / (basename + '.json')).write_text(json.dumps(rust_report, ensure_ascii=False, indent=2), encoding='utf-8')
+            _write_report_json_atomic(output_dir / (basename + '.json'), rust_report, csv_target)
             return rust_report
         checked = _cached_verify(source, reference, plan, _verify_cache)
-        with open(csv_target, 'w', encoding='utf-8-sig', newline='') as handle:
-            writer = csv.writer(handle)
-            writer.writerow(['Dòng', 'Khóa', 'Cột', 'Giá trị file gốc', 'Giá trị file đối chiếu', 'Kết quả'])
-            for issue in checked['issues']:
-                writer.writerow([issue['row'], issue['key'], issue['column'], issue['source_value'], issue['reference_value'], issue['status']])
-            for key in checked['extra_ref_keys']:
-                writer.writerow(['', key, '', '', '', 'Chỉ có trong file đối chiếu'])
+        rows = [['Dòng', 'Khóa', 'Cột', 'Giá trị file gốc', 'Giá trị file đối chiếu', 'Kết quả']]
+        rows.extend([issue['row'], issue['key'], issue['column'], issue['source_value'], issue['reference_value'], issue['status']]
+                    for issue in checked['issues'])
+        rows.extend(['', key, '', '', '', 'Chỉ có trong file đối chiếu'] for key in checked['extra_ref_keys'])
+        _write_csv_atomic(csv_target, rows)
         report = dict(checked['summary'],
                       stats=dict(checked['summary']),
                       approval=dict(token=approval_token, plan=dict(plan), export_pdf=False),
@@ -3185,7 +3215,7 @@ def _execute_impl(source, reference, plan, export_pdf=False, output_dir=OUTPUT, 
                       output_sha256=file_hash(csv_target))
         if rust_state:
             report['verify_engine'] = rust_state
-        (output_dir / (basename + '.json')).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+        _write_report_json_atomic(output_dir / (basename + '.json'), report, csv_target)
         return report
     if plan['action'] == 'scan':
         # F4 read-only path: publish a CSV report (+ JSON twin) with the
@@ -3196,11 +3226,9 @@ def _execute_impl(source, reference, plan, export_pdf=False, output_dir=OUTPUT, 
         basename = f'{time.strftime("%Y%m%d-%H%M%S")}_scan_{token}'
         csv_target = output_dir / (basename + '.csv')
         checked = run_scan(source, plan)
-        with open(csv_target, 'w', encoding='utf-8-sig', newline='') as handle:
-            writer = csv.writer(handle)
-            writer.writerow(['Dòng', 'Cột', 'Loại vấn đề', 'Giá trị'])
-            for issue in checked['issues']:
-                writer.writerow([issue['row'], issue['column'], issue['type'], issue['value']])
+        rows = [['Dòng', 'Cột', 'Loại vấn đề', 'Giá trị']]
+        rows.extend([issue['row'], issue['column'], issue['type'], issue['value']] for issue in checked['issues'])
+        _write_csv_atomic(csv_target, rows)
         report = dict(checked['summary'],
                       stats=dict(checked['summary']),
                       approval=dict(token=approval_token, plan=dict(plan), export_pdf=False),
@@ -3211,7 +3239,7 @@ def _execute_impl(source, reference, plan, export_pdf=False, output_dir=OUTPUT, 
                       security='Local; quét chất lượng chỉ đọc, không ghi file nguồn',
                       key_policy='NFC + trim + casefold; giữ 0 đầu; số so theo giá trị',
                       output_sha256=file_hash(csv_target))
-        (output_dir / (basename + '.json')).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+        _write_report_json_atomic(output_dir / (basename + '.json'), report, csv_target)
         return report
     if plan['action'] == 'dedupe':
         # F6 read-only path: publish the candidate-group report (CSV +
@@ -3224,12 +3252,10 @@ def _execute_impl(source, reference, plan, export_pdf=False, output_dir=OUTPUT, 
         csv_target = output_dir / (basename + '.csv')
         checked = run_dedupe(source, plan)
         compare_cols = checked['summary']['compare_columns']
-        with open(csv_target, 'w', encoding='utf-8-sig', newline='') as handle:
-            writer = csv.writer(handle)
-            writer.writerow(['Nhóm', 'Dòng', 'Loại', 'Điểm thấp nhất nhóm', 'Xung đột', 'Cột xung đột'] + compare_cols)
-            for r in checked['rows']:
-                writer.writerow([r['group'], r['row'], r['type'], r['min_score'], r['conflict'],
-                                 r['conflict_columns']] + r['values'])
+        rows = [['Nhóm', 'Dòng', 'Loại', 'Điểm thấp nhất nhóm', 'Xung đột', 'Cột xung đột'] + compare_cols]
+        rows.extend([r['group'], r['row'], r['type'], r['min_score'], r['conflict'], r['conflict_columns']] + r['values']
+                    for r in checked['rows'])
+        _write_csv_atomic(csv_target, rows)
         report = dict(checked['summary'],
                       stats=dict(checked['summary']),
                       groups=checked['groups'],
@@ -3241,7 +3267,7 @@ def _execute_impl(source, reference, plan, export_pdf=False, output_dir=OUTPUT, 
                       security='Local; phân tích nghi trùng chỉ đọc, không ghi/xóa file nguồn',
                       key_policy='NFC + trim + casefold (+ bỏ dấu nếu fold_diacritics); Dice bigram đa tập',
                       output_sha256=file_hash(csv_target))
-        (output_dir / (basename + '.json')).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+        _write_report_json_atomic(output_dir / (basename + '.json'), report, csv_target)
         return report
     if plan['action'] == 'split':
         # F2a read-only path: one CSV per split value inside a dedicated
@@ -3291,7 +3317,7 @@ def _execute_impl(source, reference, plan, export_pdf=False, output_dir=OUTPUT, 
                       key_policy='NFC + trim + casefold; giữ 0 đầu; số so theo giá trị',
                       files=manifest,
                       output_sha256=file_hash(index_path))
-        (output_dir / (basename + '.json')).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+        _write_report_json_atomic(output_dir / (basename + '.json'), report, subdir)
         return report
     token = uuid.uuid4().hex[:8]
     sheets, result_name, stats = prepare_sheets(source, reference, plan, token)

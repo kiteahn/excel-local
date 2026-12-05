@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Excel Local Lazy — Server Cục Bộ (SQLite + Auth)</title>
+  <style>
+    body { font-family: "Segoe UI", sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 24px; }
+    .wrap { max-width: 1080px; margin: 0 auto; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px; margin-bottom: 16px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+    h1 { font-size: 20px; margin: 0 0 8px; color: #16a34a; }
+    h2 { font-size: 16px; margin: 0 0 12px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin: 8px 0 4px; }
+    input, select, textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+    button { background: #16a34a; color: #fff; border: none; border-radius: 6px; padding: 9px 14px; font-weight: 600; cursor: pointer; }
+    button.sec { background: #334155; }
+    button.danger { background: #dc2626; padding: 5px 10px; font-size: 12px; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
+    .col { flex: 1; min-width: 220px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tabs button { background: #e2e8f0; color: #0f172a; }
+    .tabs button.active { background: #0f172a; color: #fff; }
+    pre { background: #f1f5f9; padding: 10px; border-radius: 6px; overflow: auto; font-size: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e2e8f0; }
+    .hidden { display: none; }
+    .msg { margin-top: 8px; font-size: 13px; color: #0f172a; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card row" style="justify-content:space-between;align-items:center;">
+    <div>
+      <h1>Excel Local Lazy — Server Làm Việc Riêng</h1>
+      <div style="font-size:13px;color:#475569;">100% cục bộ · SQLite trên ổ D: · Bảo vệ PrivacyGuard & Approval Token</div>
+    </div>
+    <div id="userBar" class="hidden">
+      <span id="userLabel" style="margin-right:10px;font-weight:600;"></span>
+      <button class="sec" onclick="logout()">Đăng xuất</button>
+    </div>
+  </div>
+
+  <div id="authCard" class="card">
+    <h2 id="authTitle">Đăng nhập</h2>
+    <div class="row">
+      <div class="col"><label>Tên đăng nhập</label><input id="uName" placeholder="admin" /></div>
+      <div class="col"><label>Mật khẩu (>= 8 ký tự)</label><input id="uPass" type="password" /></div>
+    </div>
+    <div style="margin-top:12px;">
+      <button id="authBtn" onclick="submitAuth()">Đăng nhập</button>
+    </div>
+    <div id="authMsg" class="msg"></div>
+  </div>
+
+  <div id="appCard" class="hidden">
+    <div id="statsBar" class="card" style="padding:12px 18px;font-size:13px;color:#334155;">Đang tải thống kê...</div>
+    <div class="card">
+      <h2>1. Nạp bảng tính & Phân tích AI cục bộ</h2>
+      <div class="row">
+        <div class="col"><label>Tải file (.csv / .xlsx)</label><input id="fileInput" type="file" /></div>
+        <div><button onclick="uploadFile()">Tải lên</button></div>
+      </div>
+      <div class="row" style="margin-top:10px;">
+        <div class="col"><label>File nguồn</label><select id="srcSelect" onchange="syncFileMeta()"></select></div>
+        <div style="width:150px;"><label>Sheet nguồn</label><select id="srcSheet"></select></div>
+        <div style="width:110px;"><label>Dòng tiêu đề</label><input id="srcHeader" type="number" min="1" value="1" /></div>
+      </div>
+      <div id="srcMeta" class="msg" style="color:#475569;margin-top:4px;"></div>
+      <div class="row" style="margin-top:8px;">
+        <div class="col"><label>File đối chiếu (tuỳ chọn)</label><select id="refSelect" onchange="syncFileMeta()"></select></div>
+        <div style="width:150px;"><label>Sheet đối chiếu</label><select id="refSheet"></select></div>
+        <div style="width:110px;"><label>Dòng tiêu đề</label><input id="refHeader" type="number" min="1" value="1" /></div>
+      </div>
+      <label>Yêu cầu tiếng Việt</label>
+      <textarea id="promptBox" rows="2" placeholder="VD: tổng hợp Điểm theo Lớp / kiểm chứng dữ liệu với file đối chiếu"></textarea>
+      <div class="row" style="margin-top:10px;">
+        <button onclick="proposePlan()">AI đề xuất cục bộ</button>
+        <button class="sec" onclick="previewJob()">Xem trước & Cấp token</button>
+        <button id="execBtn" onclick="executeJob()">Thực thi theo token</button>
+        <button class="sec" onclick="saveAsTemplate()">Lưu làm Template</button>
+      </div>
+      <div id="jobMsg" class="msg"></div>
+      <label>Kế hoạch JSON</label>
+      <textarea id="planJson" rows="5"></textarea>
+      <div id="tokenBox" class="msg"></div>
+      <div id="previewBox" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <div class="tabs">
+        <button class="active" onclick="showTab('runs', this)">Lịch sử chạy (SQL)</button>
+        <button onclick="showTab('files', this)">Tệp, Merge & Batch</button>
+        <button onclick="showTab('templates', this)">Templates (SQL)</button>
+        <button onclick="showTab('feedback', this)">Flywheel Log (SQL)</button>
+        <button onclick="showTab('account', this)">Đổi mật khẩu</button>
+        <button id="adminTabBtn" class="hidden" onclick="showTab('admin', this)">Quản trị tài khoản</button>
+      </div>
+      <div id="tab-runs"></div>
+      <div id="f6bBox" class="hidden" style="margin-top:12px;padding:12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;"></div>
+      <div id="tab-files" class="hidden"></div>
+      <div id="tab-templates" class="hidden"></div>
+      <div id="tab-feedback" class="hidden"></div>
+      <div id="tab-account" class="hidden">
+        <div class="row">
+          <div class="col"><label>Mật khẩu hiện tại</label><input id="curPass" type="password" /></div>
+          <div class="col"><label>Mật khẩu mới (>= 8 ký tự)</label><input id="newPass" type="password" /></div>
+          <div><button onclick="changePassword()">Cập nhật mật khẩu</button></div>
+        </div>
+        <div id="acctMsg" class="msg"></div>
+      </div>
+      <div id="tab-admin" class="hidden">
+        <div class="row">
+          <div class="col"><label>Tên người dùng mới</label><input id="newU" /></div>
+          <div class="col"><label>Mật khẩu (>= 8 ký tự)</label><input id="newP" type="password" /></div>
+          <div class="col"><label>Quyền</label><select id="newR"><option value="user">user</option><option value="admin">admin</option></select></div>
+          <div><button onclick="createUser()">Tạo user</button></div>
+        </div>
+        <div id="adminMsg" class="msg"></div>
+        <div id="adminUsers" style="margin-top:12px;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let hasUsers = true, lastPreview = null, execBusy = false, loadedRuns = [], runsPollTimer = null, wasAnyRunning = false, loadedTemplates = [], loadedFiles = [], activeF6b = null, currentUser = null;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(url, opts={}) {
+  const { timeoutMs = 30000, ...fetchOpts } = opts;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, { credentials: 'same-origin', signal: ctrl.signal, ...fetchOpts });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const err = new Error(data.detail || r.statusText);
+      err.status = r.status;
+      throw err;
+    }
+    return data;
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      const ab = new Error(`Hết thời gian chờ phản hồi (${Math.round(timeoutMs / 1000)}s). Phiên có thể vẫn đang chạy trên server — hãy xem tab Lịch sử chạy.`);
+      ab.code = 'TIMEOUT';
+      throw ab;
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function boot() {
+  const st = await api('/api/auth/bootstrap-status');
+  hasUsers = st.has_users;
+  document.getElementById('authTitle').textContent = hasUsers ? 'Đăng nhập vào Server' : 'Khởi tạo tài khoản Admin đầu tiên';
+  document.getElementById('authBtn').textContent = hasUsers ? 'Đăng nhập' : 'Tạo Admin & Đăng nhập';
+  try {
+    const me = await api('/api/auth/me');
+    onAuthed(me.user);
+  } catch (_) {}
+}
+async function submitAuth() {
+  const username = document.getElementById('uName').value, password = document.getElementById('uPass').value;
+  try {
+    const url = hasUsers ? '/api/auth/login' : '/api/auth/register';
+    const res = await api(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({username, password}) });
+    onAuthed(res.user);
+  } catch (e) { document.getElementById('authMsg').textContent = 'Lỗi: ' + e.message; }
+}
+function onAuthed(user) {
+  currentUser = user;
+  document.getElementById('authCard').classList.add('hidden');
+  document.getElementById('appCard').classList.remove('hidden');
+  document.getElementById('userBar').classList.remove('hidden');
+  document.getElementById('userLabel').textContent = `${user.username} (${user.role})`;
+  if (user.role === 'admin') {
+    document.getElementById('adminTabBtn').classList.remove('hidden');
+    loadAdminUsers();
+  }
+  refreshAll();
+}
+async function logout() {
+  execBusy = false;
+  wasAnyRunning = false;
+  if (runsPollTimer) { clearTimeout(runsPollTimer); runsPollTimer = null; }
+  await api('/api/auth/logout', { method:'POST' });
+  location.reload();
+}
+async function refreshAll() {
+  await Promise.all([loadStats(), loadFiles(), loadRuns(), loadTemplates(), loadFeedback()]);
+}
+async function loadStats() {
+  try {
+    const s = await api('/api/stats');
+    const acts = Object.entries(s.by_action || {}).map(([k, v]) => `${esc(k)}: ${Number(v)}`).join(' · ');
+    document.getElementById('statsBar').innerHTML = `<b>Tổng quan workspace:</b> ${Number(s.files_count)} tệp · ${Number(s.runs_total)} phiên (${Number(s.runs_completed)} hoàn tất, ${Number(s.runs_failed)} lỗi) · ${Number(s.templates_count)} template` + (acts ? ` <span style="color:#64748b;">| ${acts}</span>` : '');
+  } catch (_) {}
+}
+async function uploadFile() {
+  const f = document.getElementById('fileInput').files[0];
+  if (!f) return;
+  const fd = new FormData(); fd.append('file', f);
+  try {
+    const r = await api('/api/files/upload', { method:'POST', body: fd, timeoutMs: 60000 });
+    document.getElementById('jobMsg').textContent = `Đã nạp ${r.orig_name} (${r.row_count} dòng)`;
+    await loadFiles();
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi nạp: ' + e.message; }
+}
+function _fillSheets(selectId, fileObj) {
+  const el = document.getElementById(selectId);
+  if (!el) return;
+  const sheets = (fileObj && Array.isArray(fileObj.sheets)) ? fileObj.sheets : [];
+  el.innerHTML = sheets.length
+    ? sheets.map(sh => `<option value="${esc(sh)}">${esc(sh)}</option>`).join('')
+    : '<option value="">(Mặc định)</option>';
+}
+function syncFileMeta() {
+  const srcId = Number(document.getElementById('srcSelect').value);
+  const refId = Number(document.getElementById('refSelect').value);
+  const src = loadedFiles.find(f => Number(f.id) === srcId);
+  const ref = loadedFiles.find(f => Number(f.id) === refId);
+  _fillSheets('srcSheet', src);
+  _fillSheets('refSheet', ref);
+  const sh = document.getElementById('srcHeader'), rh = document.getElementById('refHeader');
+  if (sh) sh.value = Number((src && src.header_row) || 1);
+  if (rh) rh.value = Number((ref && ref.header_row) || 1);
+  const meta = document.getElementById('srcMeta');
+  if (meta) {
+    const hInfo = src && Number(src.header_row || 1) > 1 ? ` · dòng tiêu đề ${Number(src.header_row)}` : '';
+    meta.textContent = src ? `Cột nguồn (${(src.headers || []).length}${hInfo}): ${(src.headers || []).join(', ')}` : '';
+  }
+}
+async function loadFiles() {
+  const res = await api('/api/files');
+  loadedFiles = res.files || [];
+  const s = document.getElementById('srcSelect'), r = document.getElementById('refSelect');
+  s.innerHTML = ''; r.innerHTML = '<option value="">-- Không dùng --</option>';
+  loadedFiles.forEach(f => {
+    const opt = `<option value="${Number(f.id)}">#${Number(f.id)} ${esc(f.orig_name)} (${Number(f.row_count)} dòng)</option>`;
+    s.innerHTML += opt; r.innerHTML += opt;
+  });
+  syncFileMeta();
+  const rows = loadedFiles.map(f => `<tr><td><input type="checkbox" class="mergeChk" value="${Number(f.id)}" style="width:auto;" /></td><td>#${Number(f.id)}</td><td>${esc(f.orig_name)}</td><td>${esc((f.sheets || []).join(', '))}</td><td>${esc((f.headers || []).slice(0, 6).join(', '))}</td><td>${Number(f.row_count)}</td><td><button class="danger" onclick="delFile(${Number(f.id)})">Xóa</button></td></tr>`).join('');
+  document.getElementById('tab-files').innerHTML = `<div class="row" style="margin-bottom:10px;justify-content:space-between;align-items:center;"><div style="font-size:13px;color:#475569;">Chọn >= 2 file rồi bấm Merge (CSV cùng cột) hoặc chạy hàng loạt Batch Scan / Verify theo kế hoạch JSON hiện tại.</div><div class="row" style="gap:6px;"><button class="sec" onclick="previewMerge()">Xem trước Merge</button><button class="sec" onclick="previewBatch('scan')">Batch Scan</button><button class="sec" onclick="previewBatch('verify')">Batch Verify</button></div></div><table><tr><th>Chọn</th><th>ID</th><th>Tên file</th><th>Sheets</th><th>Cột</th><th>Số dòng</th><th></th></tr>${rows}</table>`;
+}
+async function delFile(id) {
+  try {
+    await api('/api/files/' + Number(id), { method: 'DELETE' });
+    document.getElementById('jobMsg').textContent = `Đã xóa file #${Number(id)}.`;
+    await loadFiles();
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi xóa file: ' + e.message; }
+}
+function renderPreview(res) {
+  const box = document.getElementById('previewBox');
+  if (!box) return;
+  const p = res.preview || {};
+  const stats = Object.entries(res.stats || {})
+    .map(([k, v]) => `<b>${esc(k)}</b>: ${esc(typeof v === 'object' ? JSON.stringify(v) : v)}`)
+    .join(' · ');
+  const cols = p.columns || p.schema || [];
+  const rows = Array.isArray(p.sample_rows) ? p.sample_rows.slice(0, 10) : [];
+  const warns = Array.isArray(p.warnings) && p.warnings.length
+    ? `<div style="color:#b45309;margin-top:4px;">Cảnh báo: ${p.warnings.map(w => esc(w)).join('; ')}</div>` : '';
+  const scope = p.scope ? `<div style="color:#475569;margin-top:4px;">${esc(p.scope)}</div>` : '';
+  const tbl = cols.length && rows.length
+    ? `<div style="overflow:auto;margin-top:8px;"><table><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr>${rows.map(rw => `<tr>${rw.map(cell => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</table></div>`
+    : '';
+  box.innerHTML = `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px;margin-top:6px;"><div>${stats || 'Đã tạo bản xem trước.'}</div>${scope}${warns}${tbl}</div>`;
+}
+async function proposePlan() {
+  const source_file_id = Number(document.getElementById('srcSelect').value);
+  const refVal = document.getElementById('refSelect').value;
+  const prompt = document.getElementById('promptBox').value;
+  const sheet = document.getElementById('srcSheet').value || '';
+  const header_row = Math.max(1, Number(document.getElementById('srcHeader').value) || 1);
+  const ref_sheet = document.getElementById('refSheet').value || '';
+  const ref_header_row = Math.max(1, Number(document.getElementById('refHeader').value) || 1);
+  try {
+    const res = await api('/api/ai/propose', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ source_file_id, ref_file_id: refVal ? Number(refVal) : null, prompt, sheet, header_row, ref_sheet, ref_header_row })
+    });
+    document.getElementById('planJson').value = JSON.stringify(res.plan, null, 2);
+    document.getElementById('jobMsg').textContent = `Đề xuất (${res.engine}): ${res.plan.action}`;
+    await loadFeedback();
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi AI: ' + e.message; }
+}
+async function previewJob() {
+  const source_file_id = Number(document.getElementById('srcSelect').value);
+  const refVal = document.getElementById('refSelect').value;
+  const sheet = document.getElementById('srcSheet').value || '';
+  const header_row = Math.max(1, Number(document.getElementById('srcHeader').value) || 1);
+  const ref_sheet = document.getElementById('refSheet').value || '';
+  const ref_header_row = Math.max(1, Number(document.getElementById('refHeader').value) || 1);
+  try {
+    const plan = JSON.parse(document.getElementById('planJson').value);
+    const res = await api('/api/jobs/preview', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ source_file_id, ref_file_id: refVal ? Number(refVal) : null, prompt: document.getElementById('promptBox').value, plan, sheet, header_row, ref_sheet, ref_header_row })
+    });
+    lastPreview = res;
+    document.getElementById('tokenBox').textContent = `Run #${res.run_id} · Approval token: ${res.approval_token}`;
+    renderPreview(res);
+    await loadRuns();
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi preview: ' + e.message; }
+}
+async function previewMerge() {
+  const file_ids = Array.from(document.querySelectorAll('.mergeChk:checked')).map(el => Number(el.value));
+  if (file_ids.length < 2) {
+    document.getElementById('jobMsg').textContent = 'Lỗi merge: hãy tích chọn ít nhất 2 file CSV trong tab Tệp & Gộp file.';
+    return;
+  }
+  try {
+    const res = await api('/api/jobs/merge/preview', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ file_ids, prompt: document.getElementById('promptBox').value })
+    });
+    lastPreview = res;
+    document.getElementById('tokenBox').textContent = `Run #${res.run_id} (Merge) · Approval token: ${res.approval_token}`;
+    renderPreview(res);
+    document.getElementById('jobMsg').textContent = `Sẵn sàng gộp ${res.stats.files} file (${res.stats.total_rows} dòng). Bấm "Thực thi theo token" để chạy.`;
+    await loadRuns();
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi merge preview: ' + e.message; }
+}
+async function previewBatch(action) {
+  const file_ids = Array.from(document.querySelectorAll('.mergeChk:checked')).map(el => Number(el.value));
+  if (file_ids.length < 2) {
+    document.getElementById('jobMsg').textContent = `Lỗi batch ${action}: hãy tích chọn ít nhất 2 file trong tab Tệp, Merge & Batch.`;
+    return;
+  }
+  const refVal = document.getElementById('refSelect').value;
+  try {
+    const planText = document.getElementById('planJson').value.trim();
+    const plan = planText ? JSON.parse(planText) : { action };
+    const res = await api('/api/jobs/batch/preview', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        action, file_ids, ref_file_id: refVal ? Number(refVal) : null,
+        plan: { ...plan, action }, prompt: document.getElementById('promptBox').value,
+        sheet: document.getElementById('srcSheet').value || '',
+        header_row: Math.max(1, Number(document.getElementById('srcHeader').value) || 1),
+        ref_sheet: document.getElementById('refSheet').value || '',
+        ref_header_row: Math.max(1, Number(document.getElementById('refHeader').value) || 1),
+      })
+    });
+    lastPreview = res;
+    document.getElementById('tokenBox').textContent = `Run #${res.run_id} (Batch ${action}) · Approval token: ${res.approval_token}`;
+    renderPreview(res);
+    document.getElementById('jobMsg').textContent = `Sẵn sàng chạy batch ${action} cho ${res.stats.files} file. Bấm "Thực thi theo token" để chạy.`;
+    await Promise.all([loadRuns(), loadStats()]);
+  } catch (e) { document.getElementById('jobMsg').textContent = `Lỗi batch ${action}: ` + e.message; }
+}
+function syncExecBtn() {
+  const btn = document.getElementById('execBtn');
+  if (!btn) return;
+  if (execBusy) {
+    btn.disabled = true;
+    btn.textContent = 'Đang thực thi...';
+    return;
+  }
+  const cur = lastPreview ? loadedRuns.find(r => Number(r.id) === Number(lastPreview.run_id)) : null;
+  if (cur && cur.status === 'running') {
+    btn.disabled = true;
+    btn.textContent = `Run #${Number(cur.id)} đang chạy...`;
+  } else if (cur && cur.status === 'completed') {
+    btn.disabled = false;
+    btn.textContent = 'Xem lại kết quả (đã hoàn tất)';
+  } else if (cur && cur.status === 'failed') {
+    btn.disabled = false;
+    btn.textContent = 'Thử lại theo token';
+  } else {
+    btn.disabled = false;
+    btn.textContent = 'Thực thi theo token';
+  }
+}
+async function executeJob() {
+  if (!lastPreview) return alert('Hãy bấm Xem trước trước.');
+  if (execBusy) return;
+  const target = { run_id: lastPreview.run_id, approval_token: lastPreview.approval_token };
+  const cur = loadedRuns.find(r => Number(r.id) === Number(target.run_id));
+  if (cur && cur.status === 'running') {
+    document.getElementById('jobMsg').textContent = `Run #${Number(target.run_id)} đang chạy trên server. Vui lòng chờ tự động cập nhật.`;
+    syncExecBtn();
+    return;
+  }
+  execBusy = true;
+  syncExecBtn();
+  document.getElementById('jobMsg').textContent = `Đang thực thi Run #${Number(target.run_id)}...`;
+  try {
+    const res = await api('/api/jobs/execute', {
+      method:'POST', headers:{'Content-Type':'application/json'}, timeoutMs: 120000,
+      body: JSON.stringify({ run_id: target.run_id, approval_token: target.approval_token })
+    });
+    if (!lastPreview || Number(lastPreview.run_id) === Number(target.run_id)) {
+      const st = res.stats || {};
+      const batchNote = (typeof st.files_processed === 'number' && st.failed > 0)
+        ? ` (${Number(st.succeeded || 0)}/${Number(st.files_processed)} OK, ${Number(st.failed)} lỗi/quá hạn)`
+        : '';
+      document.getElementById('jobMsg').textContent = res.replayed
+        ? `Run #${Number(res.run_id)} đã hoàn tất trước đó (dùng lại kết quả): ${res.output_path}${batchNote}`
+        : `Hoàn tất Run #${Number(res.run_id)}: ${res.output_path}${batchNote}`;
+    }
+    await Promise.all([loadRuns(), loadStats()]);
+  } catch (e) {
+    if (!lastPreview || Number(lastPreview.run_id) === Number(target.run_id)) {
+      if (e && (e.code === 'TIMEOUT' || e.status === 409)) {
+        document.getElementById('jobMsg').textContent = `Run #${Number(target.run_id)}: ${e.message} Đang tự động theo dõi trạng thái...`;
+      } else {
+        document.getElementById('jobMsg').textContent = 'Lỗi thực thi: ' + e.message;
+      }
+    }
+    await Promise.all([loadRuns().catch(() => {}), loadStats().catch(() => {})]);
+    if (e && (e.code === 'TIMEOUT' || e.status === 409) && (!lastPreview || Number(lastPreview.run_id) === Number(target.run_id))) {
+      const after = loadedRuns.find(r => Number(r.id) === Number(target.run_id));
+      if (after && after.status === 'completed') {
+        document.getElementById('jobMsg').textContent = `Run #${Number(after.id)} đã hoàn tất trên server.`;
+      } else if (after && after.status === 'failed') {
+        document.getElementById('jobMsg').textContent = `Run #${Number(after.id)} thất bại: ${after.error || 'Có thể thử lại.'}`;
+      }
+    }
+  } finally {
+    execBusy = false;
+    syncExecBtn();
+  }
+}
+async function saveAsTemplate() {
+  const name = prompt('Tên template:'); if (!name) return;
+  try {
+    const plan = JSON.parse(document.getElementById('planJson').value);
+    await api('/api/templates', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, plan}) });
+    await loadTemplates();
+  } catch (e) { alert(e.message); }
+}
+async function loadRuns() {
+  const res = await api('/api/runs');
+  loadedRuns = res.runs || [];
+  const hasRunning = loadedRuns.some(r => r.status === 'running');
+  const rows = loadedRuns.map(r => {
+    const csvActs = ['verify','scan','dedupe','merge','dedupe_remove'];
+    const xlsxLink = (r.has_output && csvActs.includes(r.action)) ? ` · <a href="/api/runs/${Number(r.id)}/download?format=xlsx">XLSX</a>` : '';
+    const isBatch = r.action === 'batch_verify' || r.action === 'batch_scan';
+    const batchBadge = (isBatch && r.status === 'completed' && r.stats && typeof r.stats.files_processed === 'number')
+      ? ` (${Number(r.stats.succeeded || 0)}/${Number(r.stats.files_processed)} OK${Number(r.stats.failed || 0) > 0 ? `, ${Number(r.stats.failed)} lỗi` : ''})`
+      : '';
+    const statusLabel = r.status === 'running'
+      ? '<span style="color:#b45309;font-weight:600;">running (đang xử lý...)</span>'
+      : `${esc(r.status)}${esc(batchBadge)}`;
+    const dl = r.status === 'running'
+      ? '<span style="color:#64748b;">Đang chạy trên server (tự động cập nhật)...</span>'
+      : (r.has_output ? `<a href="/api/runs/${Number(r.id)}/download">Tải về</a>${xlsxLink} · <a href="/api/runs/${Number(r.id)}/report.pdf">PDF</a>` : esc(r.error || ''));
+    const detBtn = (isBatch && r.status === 'completed')
+      ? ` <button class="sec" style="padding:4px 8px;font-size:12px;" onclick="viewRunDetail(${Number(r.id)})">Chi tiết</button>`
+      : '';
+    const retryBtn = (r.status === 'failed' || r.status === 'previewed')
+      ? ` <button class="sec" style="padding:4px 8px;font-size:12px;" onclick="retryRun(${Number(r.id)})">${r.status === 'failed' ? 'Thử lại' : 'Thực thi'}</button>`
+      : '';
+    const srcExt = String(r.source_ext || '').toLowerCase();
+    const f6b = (r.action === 'dedupe' && r.status === 'completed')
+      ? (srcExt === '.csv'
+        ? ` <button class="sec" style="padding:4px 8px;font-size:12px;" onclick="openF6b(${Number(r.id)})">Loại trùng (F6b)</button>`
+        : (srcExt
+          ? ` <button class="sec" disabled title="Loại trùng (F6b) chỉ hỗ trợ file CSV" style="padding:4px 8px;font-size:12px;opacity:.55;cursor:not-allowed;">Loại trùng (F6b · chỉ CSV)</button>`
+          : ''))
+      : '';
+    const del = r.status !== 'running' ? ` <button class="danger" onclick="delRun(${Number(r.id)})">Xóa</button>` : '';
+    return `<tr><td>#${Number(r.id)}</td><td>${esc(r.action)}</td><td>${statusLabel}</td><td>${esc(r.prompt_masked)}</td><td>${dl}${detBtn}${retryBtn}${f6b}${del}</td></tr>`;
+  }).join('');
+  const bar = `<div class="row" style="margin-bottom:8px;justify-content:space-between;align-items:center;"><div style="font-size:12px;color:#475569;">${hasRunning ? 'Có phiên đang chạy trên server — tự động cập nhật mỗi 2 giây.' : 'Lịch sử phiên chạy (SQLite).'}</div><button class="sec" style="padding:5px 10px;font-size:12px;" onclick="loadRuns()">Làm mới</button></div>`;
+  document.getElementById('tab-runs').innerHTML = `${bar}<table><tr><th>ID</th><th>Thao tác</th><th>Trạng thái</th><th>Prompt (đã che PII)</th><th>Kết quả</th></tr>${rows}</table>`;
+  if (runsPollTimer) { clearTimeout(runsPollTimer); runsPollTimer = null; }
+  if (hasRunning) {
+    runsPollTimer = setTimeout(() => { loadRuns().catch(() => {}); }, 2000);
+  } else if (wasAnyRunning) {
+    loadStats();
+    if (lastPreview) {
+      const done = loadedRuns.find(r => Number(r.id) === Number(lastPreview.run_id));
+      if (done && done.status === 'completed') {
+        document.getElementById('jobMsg').textContent = `Run #${Number(done.id)} đã hoàn tất trên server.`;
+      } else if (done && done.status === 'failed') {
+        document.getElementById('jobMsg').textContent = `Run #${Number(done.id)} thất bại: ${done.error || 'Có thể thử lại.'}`;
+      }
+    }
+  }
+  wasAnyRunning = hasRunning;
+  syncExecBtn();
+}
+async function retryRun(id) {
+  if (execBusy) return;
+  try {
+    const d = await api('/api/runs/' + Number(id));
+    if (!d.approval_token) {
+      document.getElementById('jobMsg').textContent = `Run #${Number(id)} hiện ở trạng thái ${d.status}; không thể chạy lại.`;
+      await loadRuns();
+      return;
+    }
+    lastPreview = { run_id: d.id, approval_token: d.approval_token };
+    document.getElementById('tokenBox').textContent = `Run #${Number(d.id)} (${d.action}) · Approval token: ${d.approval_token}`;
+    await executeJob();
+  } catch (e) {
+    document.getElementById('jobMsg').textContent = 'Lỗi thử lại phiên: ' + e.message;
+    await loadRuns().catch(() => {});
+  }
+}
+async function viewRunDetail(id) {
+  const box = document.getElementById('f6bBox');
+  try {
+    const d = await api('/api/runs/' + Number(id));
+    const items = (d.report && Array.isArray(d.report.results)) ? d.report.results : [];
+    const lines = items.map(it => `<tr><td>#${Number(it.index || 0)}</td><td>${esc(it.orig_name)}</td><td>${esc(it.status)}</td><td>${esc(it.error || it.output_file || '')}</td></tr>`).join('');
+    box.classList.remove('hidden');
+    box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;"><b>Chi tiết Run #${Number(id)} (${esc(d.action)} · ${esc(d.status)})</b><button class="danger" onclick="document.getElementById('f6bBox').classList.add('hidden')">Đóng</button></div>`
+      + (lines ? `<table style="margin-top:8px;"><tr><th>#</th><th>File</th><th>Trạng thái</th><th>Kết quả / Lỗi</th></tr>${lines}</table>` : `<div class="msg">${esc(d.error || 'Không có chi tiết bổ sung.')}</div>`);
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi xem chi tiết: ' + e.message; }
+}
+async function delRun(id) {
+  try {
+    await api('/api/runs/' + Number(id), { method: 'DELETE' });
+    await Promise.all([loadRuns(), loadStats()]);
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi xóa phiên: ' + e.message; }
+}
+async function openF6b(runId) {
+  const box = document.getElementById('f6bBox');
+  try {
+    const d = await api('/api/runs/' + Number(runId));
+    const srcExt = String(d.source_ext || '').toLowerCase();
+    if (srcExt !== '.csv') {
+      activeF6b = null;
+      const reason = srcExt
+        ? `Run #${Number(runId)} dùng tệp ${srcExt}; loại trùng (F6b) chỉ hỗ trợ file CSV.`
+        : `Run #${Number(runId)} thiếu thông tin định dạng tệp nguồn; không thể mở loại trùng (F6b).`;
+      box.classList.remove('hidden');
+      box.textContent = reason;
+      document.getElementById('jobMsg').textContent = reason;
+      return;
+    }
+    const groups = (d.report && Array.isArray(d.report.groups)) ? d.report.groups : [];
+    if (!groups.length) {
+      box.classList.remove('hidden');
+      box.textContent = `Run #${Number(runId)} không có nhóm nghi trùng nào để loại bỏ.`;
+      return;
+    }
+    activeF6b = { run_id: d.id, source_file_id: d.source_file_id, source_ext: srcExt, plan: d.plan || {}, groups };
+    const items = groups.map((g, gi) => {
+      const radios = (g.rows || []).map((rn, ri) => `<label style="display:inline-block;margin-right:10px;font-weight:400;"><input type="radio" name="f6b_g_${gi}" value="${Number(rn)}" ${ri === 0 ? 'checked' : ''} style="width:auto;" /> Giữ dòng ${Number(rn)}</label>`).join('');
+      const skip = `<label style="display:inline-block;font-weight:400;color:#64748b;"><input type="radio" name="f6b_g_${gi}" value="" style="width:auto;" /> Bỏ qua</label>`;
+      return `<div style="padding:6px 0;border-bottom:1px solid #e2e8f0;"><b>${esc(g.group)}</b> (${esc(g.type)}, min=${esc(g.min_pair_score)}${g.conflict ? ', có xung đột' : ''}): ${radios}${skip}</div>`;
+    }).join('');
+    box.classList.remove('hidden');
+    box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;"><b>Loại bỏ trùng có kiểm soát (F6b) từ Run #${Number(runId)}</b><div><button class="sec" onclick="previewDedupeRemove()">Xem trước loại trùng & Cấp token</button> <button class="danger" onclick="document.getElementById('f6bBox').classList.add('hidden')">Đóng</button></div></div><div style="margin-top:8px;">${items}</div>`;
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi nạp chi tiết F6b: ' + e.message; }
+}
+async function previewDedupeRemove() {
+  if (!activeF6b) return;
+  if (activeF6b.source_ext !== '.csv') {
+    document.getElementById('jobMsg').textContent = activeF6b.source_ext
+      ? 'Loại trùng (F6b) chỉ hỗ trợ file CSV.'
+      : 'Thiếu thông tin tệp nguồn CSV; không thể xem trước F6b.';
+    return;
+  }
+  const keep = {};
+  activeF6b.groups.forEach((g, gi) => {
+    const sel = document.querySelector(`input[name="f6b_g_${gi}"]:checked`);
+    if (sel && sel.value) keep[g.group] = { rows: g.rows, keep: Number(sel.value) };
+  });
+  try {
+    const p = activeF6b.plan || {};
+    const res = await api('/api/jobs/dedupe-remove/preview', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        source_file_id: activeF6b.source_file_id,
+        key: p.key || '', selected_columns: p.selected_columns || '',
+        threshold: p.threshold ?? 0.85, fold_diacritics: p.fold_diacritics ?? true,
+        keep, prompt: document.getElementById('promptBox').value,
+      })
+    });
+    lastPreview = res;
+    document.getElementById('tokenBox').textContent = `Run #${res.run_id} (F6b) · Approval token: ${res.approval_token}`;
+    renderPreview(res);
+    document.getElementById('jobMsg').textContent = `Sẵn sàng loại ${res.stats.rows_to_remove} dòng trùng (giữ ${res.stats.rows_to_remain} dòng). Bấm "Thực thi theo token" để chạy.`;
+    await Promise.all([loadRuns(), loadStats()]);
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi F6b preview: ' + e.message; }
+}
+async function changePassword() {
+  try {
+    const r = await api('/api/auth/change-password', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ current_password: document.getElementById('curPass').value, new_password: document.getElementById('newPass').value })
+    });
+    document.getElementById('curPass').value = ''; document.getElementById('newPass').value = '';
+    document.getElementById('acctMsg').textContent = `Đã đổi mật khẩu (đã thu hồi ${Number(r.revoked_other_sessions)} phiên đăng nhập khác).`;
+  } catch (e) { document.getElementById('acctMsg').textContent = 'Lỗi: ' + e.message; }
+}
+function applyTpl(idx) {
+  const t = loadedTemplates[idx];
+  if (t) document.getElementById('planJson').value = JSON.stringify(t.plan, null, 2);
+}
+async function loadTemplates() {
+  const res = await api('/api/templates');
+  loadedTemplates = res.templates;
+  const rows = res.templates.map((t, i) => `<tr><td>${esc(t.name)}</td><td>${esc(t.plan.action)}</td><td><button class="sec" onclick="applyTpl(${i})">Nạp</button> <button class="danger" onclick="delTpl(${Number(t.id)})">Xóa</button></td></tr>`).join('');
+  document.getElementById('tab-templates').innerHTML = `<table><tr><th>Tên</th><th>Thao tác</th><th>Hành động</th></tr>${rows}</table>`;
+}
+async function delTpl(id) { await api('/api/templates/' + id, {method:'DELETE'}); loadTemplates(); }
+async function loadFeedback() {
+  const res = await api('/api/feedback');
+  const rows = res.records.map(r => `<tr><td>#${Number(r.id)}</td><td>${esc(r.kind)}</td><td>${esc(r.prompt_masked)}</td><td>${esc(r.predicted_action)} -&gt; ${esc(r.corrected_action)}</td><td><button class="danger" onclick="delFb(${Number(r.id)})">Xóa</button></td></tr>`).join('');
+  document.getElementById('tab-feedback').innerHTML = `<table><tr><th>ID</th><th>Loại</th><th>Prompt (đã che PII)</th><th>Nhãn</th><th></th></tr>${rows}</table>`;
+}
+async function delFb(id) { await api('/api/feedback/' + id, {method:'DELETE'}); loadFeedback(); }
+async function loadAdminUsers() {
+  try {
+    const res = await api('/api/admin/users');
+    const rows = (res.users || []).map(u => {
+      const canDel = !currentUser || Number(u.id) !== Number(currentUser.id);
+      const btn = canDel ? `<button class="danger" onclick="delUser(${Number(u.id)})">Xóa</button>` : '<span style="color:#64748b;">(Bạn)</span>';
+      return `<tr><td>#${Number(u.id)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${Number(u.files_count)}</td><td>${Number(u.runs_count)}</td><td>${btn}</td></tr>`;
+    }).join('');
+    document.getElementById('adminUsers').innerHTML = `<table><tr><th>ID</th><th>Tên đăng nhập</th><th>Quyền</th><th>Tệp</th><th>Phiên</th><th></th></tr>${rows}</table>`;
+  } catch (_) {}
+}
+async function delUser(id) {
+  try {
+    await api('/api/admin/users/' + Number(id), { method: 'DELETE' });
+    document.getElementById('adminMsg').textContent = `Đã xóa người dùng #${Number(id)}.`;
+    await loadAdminUsers();
+  } catch (e) { document.getElementById('adminMsg').textContent = 'Lỗi xóa user: ' + e.message; }
+}
+async function createUser() {
+  try {
+    await api('/api/auth/register', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ username: document.getElementById('newU').value, password: document.getElementById('newP').value, role: document.getElementById('newR').value }) });
+    document.getElementById('adminMsg').textContent = 'Đã tạo tài khoản thành công.';
+    await loadAdminUsers();
+  } catch (e) { document.getElementById('adminMsg').textContent = 'Lỗi: ' + e.message; }
+}
+function showTab(name, btn) {
+  ['runs','files','templates','feedback','account','admin'].forEach(t => document.getElementById('tab-' + t).classList.add('hidden'));
+  document.getElementById('tab-' + name).classList.remove('hidden');
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+window.addEventListener('beforeunload', e => {
+  if (execBusy || wasAnyRunning) { e.preventDefault(); e.returnValue = ''; }
+});
+boot();
+</script>
+</body>
+</html>

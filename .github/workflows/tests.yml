@@ -30,55 +30,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # test_headers.py, test_single_file_filter.py and
-          # test_diverse_scenarios_e2e.py are intentionally excluded: on
-          # Windows they call native Excel, which GitHub runners do not have.
-          tests=(
-            test_app.py
-            test_all_edge_cases.py
-            test_upgrades.py
-            test_cli.py
-            test_usecases.py
-            test_usecases2.py
-            test_fuzz_light.py
-            test_fuzz_headers.py
-            test_fuzz_xlsx.py
-            test_infer_golden.py
-            test_sanitize_plan.py
-            test_model_fallback.py
-            test_response_parsing.py
-            test_scan.py
-            test_summary_ext.py
-            test_lookup_multi.py
-            test_split.py
-            test_templates.py
-            test_cto_m1_edges.py
-            test_preview_consistency.py
-            test_merge.py test_dedupe.py test_nn_router.py test_weird_prompts.py
-          test_knn_router.py
-          test_feedback_log.py
-          test_dedupe_remove.py
-          test_rf_router.py
-            test_policy_defaults.py
-            test_safety_limits.py
-            test_prepare_sheets_golden.py
-            test_batch_summary.py
-            test_privacy_guard_cases.py
-            test_cloud_preview.py
-            test_cleanroom_config.py
-            test_helper_contracts.py
-            test_batch_verify.py
-            test_rust_engine.py
-            test_plan_engine.py
-            test_csv_delimiter.py
-            test_dialect_propagation.py
-            test_sidecar_recovery.py
-            test_token_recheck.py
-            test_verify_cache.py
-            test_usage_stats.py
-            test_avg_summary.py
-            test_verify_reconcile.py
-          )
+          # Read from the shared manifest (tests_offline.txt) so CI and
+          # run_all_tests.ps1 never drift. Excel-COM suites stay in 3-excel.
+          mapfile -t tests < <(grep -vE '^\s*(#|$)' tests_offline.txt | tr -d '\r')
           for test in "${tests[@]}"; do
             echo "::group::$test"
             python -X utf8 "$test"
@@ -92,3 +46,35 @@ jobs:
           set -euo pipefail
           python -X utf8 test_router.py
           python -X utf8 test_security_privacy.py
+
+  server:
+    name: ${{ matrix.os }} / local-server
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: requirements-server.txt
+
+      - name: Install local server dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-server.txt
+
+      - name: Run local server integration & security checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -X utf8 test_local_server.py

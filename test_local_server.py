@@ -2313,6 +2313,16 @@ def run():
            and sorted(p.suffix for p in new_75b) == ['.csv', '.json']
            and {p.stem for p in new_75b} == {Path(retry_75b.json()['output_path']).stem})
 
+        # 46. Extracted static web_ui.html loads cleanly via GET / and matches module export
+        ui_file = ROOT / 'web_ui.html'
+        ui_resp = anon.get('/')
+        ok('S-76 extracted web_ui.html exists, serves verbatim at GET / with balanced script tags',
+           ui_file.is_file()
+           and ui_resp.status_code == 200
+           and ui_resp.text == ui_file.read_text(encoding='utf-8')
+           and ui_resp.text == local_server._WEB_UI_HTML
+           and ui_resp.text.count('<script>') == ui_resp.text.count('</script>') == 1)
+
     excel_app.WORK = orig_work
     print(f'\nAll {len(CHECKS)} local-server checks passed.')
 

@@ -1,9 +1,10 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
     run_all_tests.ps1 — chạy toàn bộ lưới kiểm thử của Excel Local Lazy trên Windows.
 
-    Nhóm 1: không cần Excel, không cần màn hình.
+    Nhóm 1: không cần Excel, không cần màn hình (đọc từ tests_offline.txt).
     Nhóm 2: cần Windows (DPAPI thật), không cần Excel.
+    Nhóm 2b: máy chủ cục bộ headless (cần gói trong requirements-server.txt).
     Nhóm 3: cần Excel desktop thật (và màn hình cho GUI).
 
     Cuối lượt chạy, script kiểm tra:
@@ -19,6 +20,7 @@ param(
     [switch]$SkipExcel,
     [switch]$SkipGui,
     [switch]$SkipBenchmark,
+    [switch]$SkipServer,
     [string[]]$Only
 )
 
@@ -131,39 +133,31 @@ $examplesBefore = Get-ExamplesState
 $ownedBefore = Get-OwnedExcelFingerprint
 $workBefore = Get-WorkEntries
 
+$offlineManifest = Join-Path $root 'tests_offline.txt'
 $offline = @(
-    @{ Name = 'test_app.py'; Args = @() },
-    @{ Name = 'test_all_edge_cases.py'; Args = @() },
-    @{ Name = 'test_upgrades.py'; Args = @() },
-    @{ Name = 'test_cli.py'; Args = @() },
-    @{ Name = 'test_headers.py'; Args = @() },
-    @{ Name = 'test_usecases.py'; Args = @() },
-    @{ Name = 'test_usecases2.py'; Args = @() },
-    @{ Name = 'test_fuzz_light.py'; Args = @() },
-    @{ Name = 'test_fuzz_headers.py'; Args = @() },
-    @{ Name = 'test_fuzz_xlsx.py'; Args = @() },
-    @{ Name = 'test_infer_golden.py'; Args = @() },
-    @{ Name = 'test_sanitize_plan.py'; Args = @() },
-    @{ Name = 'test_policy_defaults.py'; Args = @() },
-    @{ Name = 'test_safety_limits.py'; Args = @() },
-    @{ Name = 'test_prepare_sheets_golden.py'; Args = @() },
-    @{ Name = 'test_batch_summary.py'; Args = @() },
-    @{ Name = 'test_privacy_guard_cases.py'; Args = @() },
-    @{ Name = 'test_cloud_preview.py'; Args = @() },
-    @{ Name = 'test_single_file_filter.py'; Args = @() },
-    @{ Name = 'test_diverse_scenarios_e2e.py'; Args = @() },
-    @{ Name = 'test_batch_processing.py'; Args = @() },
-    @{ Name = 'benchmark_python_stages.py'; Args = @() },
-    @{ Name = 'secret_scan.py'; Args = @() }
+    Get-Content -LiteralPath $offlineManifest -Encoding UTF8 |
+        ForEach-Object { $_.Trim() } |
+        Where-Object { $_ -and -not $_.StartsWith('#') } |
+        ForEach-Object { @{ Name = $_; Args = @() } }
 )
+if (-not $SkipBenchmark) { $offline += @{ Name = 'benchmark_python_stages.py'; Args = @() } }
+$offline += @{ Name = 'secret_scan.py'; Args = @() }
 $windows = @(
     @{ Name = 'test_router.py'; Args = @() },
     @{ Name = 'test_security_privacy.py'; Args = @() }
 )
+$server = @(
+    @{ Name = 'test_local_server.py'; Args = @() }
+)
 $excel = @(
+    @{ Name = 'test_headers.py'; Args = @() },
+    @{ Name = 'test_single_file_filter.py'; Args = @() },
+    @{ Name = 'test_diverse_scenarios_e2e.py'; Args = @() },
+    @{ Name = 'test_batch_processing.py'; Args = @() },
     @{ Name = 'test_app.py'; Args = @('--integration') },
     @{ Name = 'test_read_boundary.py'; Args = @() },
-    @{ Name = 'test_real_like_plans.py'; Args = @() }
+    @{ Name = 'test_real_like_plans.py'; Args = @() },
+    @{ Name = 'test_real_excel_v16.py'; Args = @() }
 )
 if (-not $SkipGui) { $excel += @{ Name = 'test_gui.py'; Args = @() } }
 if (-not $SkipGui) { $excel += @{ Name = 'test_ui_acceptance.py'; Args = @() } }
@@ -171,6 +165,11 @@ if (-not $SkipBenchmark) { $excel += @{ Name = 'benchmark.py'; Args = @() } }
 
 foreach ($suite in $offline) { Invoke-Suite '1-offline' $suite.Name $suite.Args }
 foreach ($suite in $windows) { Invoke-Suite '2-windows' $suite.Name $suite.Args }
+if ($SkipServer) {
+    Write-Log 'Bỏ qua nhóm 2b-server theo -SkipServer.'
+} else {
+    foreach ($suite in $server) { Invoke-Suite '2b-server' $suite.Name $suite.Args }
+}
 if ($SkipExcel) {
     Write-Log 'Bỏ qua nhóm 3 theo -SkipExcel.'
 } else {

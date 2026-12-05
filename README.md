@@ -1,16 +1,18 @@
-# Excel Local Lazy (v0.7.1)
+# Excel Local Lazy (v1.9)
 
-Ứng dụng Windows xử lý bảng tính với Smart Multi-Model Router (luân phiên các nhà cung cấp người dùng đã cấu hình khóa: Google Gemini, Groq Cloud, OpenAI/OpenRouter hoặc endpoint tương thích, và Ollama Local), tính năng tự chữa lành ô gộp/tiêu đề và đối soát độc lập bằng native Excel Desktop. Người dùng tự chọn động cơ: chế độ cục bộ (heuristic/Ollama) không gửi gì ra ngoài; chế độ cloud gửi **tên cột và câu yêu cầu đã qua bước che PII bằng regex** tới nhà cung cấp đã chọn — không gửi dữ liệu hàng (xem mục "Bảo mật & quyền riêng tư" để biết giới hạn).
+Ứng dụng Windows xử lý bảng tính cục bộ gồm hai chế độ dùng chung lõi [app.py](app.py):
+
+- **Desktop GUI/CLI (`app.py`, 100% Python Standard Library):** giao diện Tk + đối soát độc lập bằng native Microsoft Excel Desktop (COM) và Smart Multi-Model Router (mặc định **Ollama Local**, tùy chọn bật cloud Gemini/Groq/OpenAI).
+- **Local Workspace Server (`local_server.py` + `web_ui.html`):** máy chủ web cục bộ FastAPI + SQLite + xác thực `scrypt` + cô lập tài khoản, chạy chế độ **headless (`allow_com=False`)** không gọi Excel COM ngầm, quản lý qua `server.ps1`.
+
+Người dùng tự chọn động cơ AI: chế độ cục bộ (heuristic/Ollama) không gửi gì ra ngoài; chế độ cloud gửi **tên cột và câu yêu cầu đã qua bước che PII bằng regex** tới nhà cung cấp đã chọn — không gửi dữ liệu hàng (xem mục "Bảo mật & quyền riêng tư" để biết giới hạn).
 
 ## Yêu cầu
 
-- **Windows 10/11** và **Microsoft Excel Desktop**. Đã kiểm chứng với Excel
-  Microsoft 365 16.0.20430.20092; chưa kiểm chứng với Excel cài từ Microsoft
-  Store, Excel Online, LibreOffice hay máy Mac.
-- **Python 3.12 trở lên** (đã chạy thật với Python 3.14 trên máy Windows của dự
-  án). Không cần cài thư viện ngoài: ứng dụng dùng 100% Python Standard Library.
-- Cần màn hình để dùng giao diện Tk; các test Excel cần Excel Desktop đóng/mở
-  được bằng COM. Test không cần Excel vẫn chạy được trên Linux trong CI.
+- **Chế độ Desktop (`app.py`):** **Windows 10/11**, **Microsoft Excel Desktop** (đã kiểm chứng với Excel Microsoft 365 16.0.20430.20092; chưa kiểm chứng với Excel Microsoft Store, Excel Online, LibreOffice hay macOS) và **Python 3.12+** (đã chạy thật trên Python 3.14). **Không cần cài thư viện ngoài** (100% Python Standard Library).
+- **Chế độ Local Server (`local_server.py`):** Python 3.12+ và các gói trong `requirements-server.txt` (`python -m pip install -r requirements-server.txt`). Không cần Excel Desktop vì toàn bộ đường đọc/xuất XLSX/PDF chạy thuần Python (`allow_com=False`).
+- **Rust sidecar tùy chọn (`rust-core/`):** tăng tốc kiểm chứng đối chiếu CSV (`verify`) với parity byte-for-byte cùng Python; mặc định tắt feature flag và chỉ dùng khi đã build binary (`cd rust-core && cargo build --release`).
+- Các test không cần Excel (`tests_offline.txt`) và `test_local_server.py` chạy được trên cả Windows và Linux trong CI.
 
 ## Mở ứng dụng
 
@@ -32,11 +34,37 @@ Chạy một lần `Tao-Shortcut.bat` để tạo biểu tượng **Excel Local 
 | Lọc & Trích xuất | Lọc dòng dữ liệu theo từ khóa/chức vụ (cán sự, lớp trưởng, tổ trưởng...), điều kiện số (>=, <=, >, <) hoặc không trống từ **1 file đơn lẻ** (KHÔNG CẦN file đối chiếu); hỗ trợ trích xuất riêng các cột mong muốn (Column Projection / Trích chọn cột); tự động bỏ qua banner hành chính ("Cộng hòa...", "Độc lập...") |
 | Đối chiếu | Khớp khóa chính xác, công thức INDEX/MATCH từ mẫu cố định, liệt kê `KHOP`, `KHONG_TIM_THAY`, `KHOA_TRUNG`, `KHOA_TRONG` |
 | Kiểm chứng đối chiếu | **Chỉ đọc**: so từng dòng file gốc với file đối chiếu theo khóa, báo cáo dòng khớp / dòng lệch (kèm giá trị hai bên) / thiếu trong file đối chiếu / khóa trùng / khóa chỉ có ở file đối chiếu; xuất báo cáo CSV, không sửa file nào. Số so theo giá trị (`500.000` = `500000`), chữ so sau chuẩn NFC, bỏ khoảng trắng thừa, không phân biệt hoa thường. **Hỗ trợ chạy hàng loạt (batch)**: đối chiếu cả thư mục file nguồn với một file đối chiếu, báo cáo CSV riêng từng file + JSON tổng hợp (khớp/lệch/thiếu/trùng/trống), lỗi từng file được cô lập |
-| Tổng hợp | Cộng một cột số theo nhóm; SUM/COUNT trên vùng riêng của từng nhóm trong Excel được so với tổng Decimal và số dòng tính độc lập bằng Python |
-| Làm sạch | Bỏ khoảng trắng đầu/cuối và chuẩn NFC ở một cột, trên sheet kết quả; không xóa dòng trùng |
-| AI tiếng Việt | Tự động phân tích yêu cầu ngôn ngữ tự nhiên thành một trong các thao tác lookup/summary/clean/filter/verify (hoặc clarify để hỏi lại); tự động nhận diện ý định lọc cán sự/điểm số và ý định kiểm chứng dữ liệu |
+| Tổng hợp (`summary`) | Cộng/đếm/trung bình một cột số theo nhóm; SUM/COUNT trên vùng riêng của từng nhóm trong Excel được so với tổng Decimal và số dòng tính độc lập bằng Python |
+| Làm sạch (`clean`) | Bỏ khoảng trắng đầu/cuối và chuẩn NFC ở một cột, trên sheet kết quả; không xóa dòng trùng |
+| Tách tệp (`split` / F2a) | **Chỉ đọc file nguồn**: tách 1 tệp theo giá trị cột khóa thành nhiều CSV trong thư mục con + `index.json` + biên bản JSON (ghi nguyên tử qua thư mục tạm) |
+| Gộp tệp (`merge` / F2b) | **Chỉ đọc file nguồn**: gộp nhiều CSV cùng cấu trúc cột theo thứ tự manifest thành 1 CSV mới + biên bản JSON kiểm `output_sha256` |
+| Quét chất lượng (`scan` / F4) | **Chỉ đọc**: phát hiện khóa trùng, khóa trống, ô trống, mã lỗi `#DIV/0!`/`#N/A` và khoảng trắng thừa; xuất báo cáo CSV + JSON (hỗ trợ chạy hàng loạt trên Local Server) |
+| Phân tích nghi trùng (`dedupe` / F6) | **Chỉ đọc**: gom nhóm bản ghi giống/gần giống theo NFC + bỏ dấu + Dice bigram đa tập, gắn cờ cột xung đột, không sửa file nguồn |
+| Loại bỏ trùng (`dedupe_remove` / F6b) | **Chỉ hỗ trợ CSV ở v1**: xóa đúng các dòng đã chọn giữ (`keep`) sau bước preview + approval token, đối soát độc lập multiset dòng kết quả + xuất CSV mới và biên bản JSON (UI/Server chặn `.xlsx` ngay trước khi ghi) |
+| AI tiếng Việt | Tự động phân tích yêu cầu ngôn ngữ tự nhiên thành thao tác phù hợp (hoặc `clarify` để hỏi lại); hỗ trợ mẫu kế hoạch (`plan_templates` / F5) tách biệt token giữa các file |
 | Xem trước và chấp nhận | Dự kiến tính trong RAM; thay đổi file, dữ liệu, cột, PDF hoặc thư mục đầu ra làm mất hiệu lực bản chấp nhận |
-| Xuất bản | Sau khi chấp nhận và đối soát: workbook XLSX mới, biên bản JSON, sheet kiểm tra và PDF tùy chọn |
+| Xuất bản | Sau khi chấp nhận và đối soát: workbook XLSX mới (hoặc báo cáo CSV + JSON nguyên tử), biên bản `output_sha256`, xuất `?format=xlsx` an toàn không công thức và báo cáo PDF tùy chọn |
+
+## Chạy Local Workspace Server (`local_server.py`)
+
+Cài phụ thuộc một lần (chỉ cần cho chế độ server; Desktop không cần):
+
+```powershell
+python -m pip install -r requirements-server.txt
+```
+
+Dùng `server.ps1` (PowerShell 5.1) để vận hành ổn định, luôn khóa `--data-dir` về `server_data/` và `TEMP`/`TMP` về `.work/`:
+
+```powershell
+powershell -NoProfile -File .\server.ps1 start        # Bật server nền tại http://127.0.0.1:8787 và kiểm /api/health
+powershell -NoProfile -File .\server.ps1 status       # Xem PID, /api/health và dung lượng SQLite
+powershell -NoProfile -File .\server.ps1 restart      # Khởi động lại sạch
+powershell -NoProfile -File .\server.ps1 stop         # Dừng tiến trình Python đang nghe cổng 8787
+powershell -NoProfile -File .\server.ps1 backup       # Sao lưu online SQLite (an toàn với WAL) + PRAGMA quick_check
+powershell -NoProfile -File .\server.ps1 cleanup      # Chạy khô liệt kê rác tmp/outputs quá 14 ngày (thêm -Apply để xóa)
+```
+
+Mở trình duyệt tại `http://127.0.0.1:8787`. Lần đầu trên DB trống, tạo tài khoản admin qua màn hình bootstrap. Toàn bộ dữ liệu upload, lịch sử chạy và kết quả nằm 100% cục bộ trong `server_data/` (được loại trừ khỏi git). Mọi phiên ghi trên server dùng `BEGIN IMMEDIATE` + `claim_token` chống ghi đè đồng thời và chạy headless `allow_com=False`.
 
 Sheet nguồn trong XLSX vẫn nằm trong workbook kết quả. Sheet kết quả chứa ảnh chụp giá trị đã tính lại; các công thức nguồn vẫn được giữ tại sheet gốc. Công thức đối chiếu/tổng hợp mới tham chiếu dữ liệu nội bộ của workbook kết quả. Tác vụ không cập nhật tự động từ một file danh mục đã đổi: nạp lại dữ liệu rồi chạy tác vụ mới.
 
@@ -75,50 +103,34 @@ Máy đã kiểm tra: RAM khoảng 16 GB, i5-12450H, RTX 2050 VRAM 4 GB, Excel M
 
 ## Kiểm tra và mã nguồn
 
+Danh sách các suite offline (không cần Excel, 100% stdlib) được quản lý tập trung tại `tests_offline.txt` và dùng chung cho cả `run_all_tests.ps1` lẫn `.github/workflows/tests.yml`:
+
 ```powershell
-python -X utf8 test_single_file_filter.py # 30 bài test Lọc & Trích xuất file đơn lẻ, tự bỏ qua banner, cán sự & điểm số
-python -X utf8 test_router.py             # 7 mục kiểm tra Smart Multi-Model Router (cascade & DPAPI; mục DPAPI cần Windows)
-python -X utf8 test_all_edge_cases.py     # 61 bài test stress-test biên (Malformed, CSV, Unicode, Injection)
-python -X utf8 test_security_privacy.py   # 43 bài test bảo mật PII, DPAPI, cache, số âm, ngày tháng
-python -X utf8 test_upgrades.py           # 28 bài test tự chữa lành ô gộp, cột trùng, tiền tệ VN
-python -X utf8 test_app.py                # 87 bài test logic, trust boundary và console UTF-8
-python -X utf8 test_app.py --integration  # 105 bài test Excel Desktop COM thật, tính toán và xuất PDF
-python -X utf8 test_gui.py                # 14 bài test kiểm tra giao diện Stepper, treeview, xem trước/hủy/chấp nhận
-python -X utf8 test_cli.py                # 6 bài test kiểm tra cổng chấp nhận an toàn của CLI
-python -X utf8 test_headers.py            # 11 bài test chẩn đoán tiêu đề, lề trống, định dạng
-python -X utf8 test_read_boundary.py      # 4 bài test chống tráo file; lượt đọc Excel thật
-python -X utf8 test_ui_acceptance.py      # 48 bài test giao diện: tooltip, Ctrl+Enter, khóa nút khi chạy, hộp lỗi, không cắt nhãn
-python -X utf8 test_diverse_scenarios_e2e.py # 6 kịch bản thực tế đại học/kế toán/kho vận E2E
-python -X utf8 test_batch_processing.py       # 10 bài test Xử lý hàng loạt (Batch Mode) 0-token
-python -X utf8 test_usecases.py           # 37 use case tầng 2 (USECASES.md): CSV/banner, khóa, tổng hợp, token, preflight
-python -X utf8 test_usecases2.py          # 10 use case bất thường (khóa thiếu, kế hoạch sai, dữ liệu lạ)
-python -X utf8 test_batch_summary.py      # 6 bài test tổng hợp theo lô và chặn thiếu danh mục
-python -X utf8 test_privacy_guard_cases.py # 212 mẫu đo Privacy Guard (125 PII + 87 không phải PII)
-python -X utf8 test_cloud_preview.py     # 20 check xem trước đúng nội dung gửi cloud + hủy (không gọi mạng)
-python -X utf8 test_infer_golden.py       # 34 prompt vàng cho infer_smart_plan (ghim hành vi heuristic)
-python -X utf8 test_sanitize_plan.py      # 12 bài test sanitize_plan + khóa cache của plan (ép clarify, fuzzy match cột)
-python -X utf8 test_fuzz_light.py         # 20 biến thể fuzz nhẹ cho parser CSV
-python -X utf8 test_fuzz_headers.py       # 16 biến thể fuzz cho detect_header_row/select_header
-python -X utf8 test_fuzz_xlsx.py          # 12 biến thể fuzz cho đường đọc XLSX thuần Python (cần openpyxl, tự SKIP nếu thiếu)
-python -X utf8 test_policy_defaults.py    # 12 bài test quyết định chính sách 2026-10-30 (mặc định Ollama, vn_dot_thousands)
-python -X utf8 test_prepare_sheets_golden.py # 27 kịch bản vàng cho nhánh lookup của prepare_sheets (không cần Excel)
-python -X utf8 test_real_like_plans.py    # 55 câu trên 9 workbook giống thật; đo kế hoạch đúng và chạy Excel đầy đủ
-python -X utf8 test_safety_limits.py      # 6 bài test giới hạn an toàn (80MB, 10.000 thành phần ZIP, chuỗi 2000 ký tự, hash sau đọc)
-python -X utf8 test_usage_stats.py        # 13 bài test nhật ký & thống kê sử dụng (dashboard Thống kê)
-powershell -NoProfile -File test_cleanup.ps1 # 4 bài test dọn tiến trình Excel cô lập
-python -X utf8 secret_scan.py               # quét mẫu bí mật trong file được git theo dõi + toàn bộ lịch sử (không gọi mạng)
-powershell -NoProfile -File run_all_tests.ps1 # chạy cả 3 nhóm, in bảng tổng hợp, kiểm tra examples/ sạch và Excel mồ côi
+powershell -NoProfile -File .\run_all_tests.ps1 -SkipExcel   # Nhóm 1 (47 suite offline + benchmark + secret_scan) + Nhóm 2 (Windows DPAPI) + Nhóm 2b (test_local_server.py)
+powershell -NoProfile -File .\run_all_tests.ps1              # Chạy đủ cả Nhóm 3 (Excel Desktop COM + GUI), kiểm tra examples/ sạch và Excel mồ côi
+powershell -NoProfile -File .\run_all_tests.ps1 -Only local_server  # Chạy chọn lọc theo tên suite hoặc nhóm
+python -X utf8 test_local_server.py                          # 81 check tích hợp & bảo mật Local Server (auth, IDOR, F2a/F2b/F4/F6/F6b, PDF, XLSX, claim fencing, web_ui.html)
+python -X utf8 test_cto_m1_edges.py                          # 23 check điều kiện biên M1 + ghi nguyên tử CSV/JSON (verify/scan/dedupe/split)
+python -X utf8 test_csv_delimiter.py                         # 14 check CSV dấu ';', BOM, dấu phẩy thập phân, ô trích dẫn >8192 ký tự
+python -X utf8 test_dialect_propagation.py                   # 10 check parity F1 dialect Python <-> Rust sidecar (gồm DP-09)
+python -X utf8 test_rust_engine.py                           # 13 check Rust sidecar batch verify & cô lập lỗi
+python -X utf8 secret_scan.py                                # Quét mẫu bí mật trên cây làm việc + lịch sử git (không gọi mạng)
 ```
 
-`run_all_tests.ps1` là đường chạy đầy đủ trên Windows: nhóm 1 không cần Excel, nhóm 2 cần DPAPI thật, nhóm 3 cần Excel desktop (và màn hình cho GUI). Script dừng nhóm sau khi ghi lỗi, in bảng tổng hợp kèm số check, trả exit code 1 nếu có lệnh lỗi, nếu `examples/` bị thay đổi trong lượt chạy, hoặc nếu còn tiến trình Excel do bridge tạo. Dùng `-SkipExcel`, `-SkipGui`, `-SkipBenchmark` để bỏ bớt nhóm 3. Log từng suite nằm trong `.work/qa-logs/` (không dùng tên bắt đầu bằng `run-` vì `cleanup_stale_work_dirs()` sẽ xóa).
+`run_all_tests.ps1` chia 4 nhóm rõ ràng: **1-offline** (đọc từ `tests_offline.txt` + `benchmark_python_stages.py` + `secret_scan.py`), **2-windows** (`test_router.py`, `test_security_privacy.py` với DPAPI thật), **2b-server** (`test_local_server.py`), và **3-excel** (tất cả test gọi Excel Desktop COM/GUI như `test_headers.py`, `test_single_file_filter.py`, `test_diverse_scenarios_e2e.py`, `test_batch_processing.py`, `test_app.py --integration`, `test_real_excel_v16.py`...). Script trả exit code 1 nếu có suite lỗi, nếu `examples/` bị sửa đổi hoặc còn tiến trình Excel do bridge tạo. Dùng `-SkipExcel`, `-SkipServer`, `-SkipGui`, `-SkipBenchmark` để bỏ bớt nhóm tương ứng. Log từng suite nằm trong `.work/qa-logs/`.
 
-Bộ dữ liệu giống thật Q4 nằm trong `examples/real_like/` (9 workbook tổng hợp, 6 loại bảng nguồn). `test_real_like_plans.py` đo **53/55 = 96,4%** kế hoạch đúng ngay lần đầu; 50 kế hoạch curated được chạy đầy đủ qua Excel, kết quả **49 thành công, 1 từ chối đúng vì ô `#N/A`, 0 lỗi**. Hai câu còn sai là yêu cầu trung bình/AVG chưa được hỗ trợ. Chi tiết và giới hạn ở `cycles/CYCLE-07.md`.
+Bộ dữ liệu giống thật Q4 nằm trong `examples/real_like/` (9 workbook tổng hợp, 6 loại bảng nguồn). `test_real_like_plans.py` đo **53/55 = 96,4%** kế hoạch đúng ngay lần đầu; 50 kế hoạch curated được chạy đầy đủ qua Excel, kết quả **49 thành công, 1 từ chối đúng vì ô `#N/A`, 0 lỗi**. Chi tiết và giới hạn lịch sử ở `cycles/CYCLE-07.md`.
 
-Q6 tách tiếp phần dễ bảo trì mà không đổi hành vi: `_filter_plan` 226 → 121 dòng, `gui()` 713 → 23 dòng, `App.__init__` 213 → 16 dòng. Bộ vàng tăng lên 34 ca; mutation 6/6 chỗ bị bắt. Phần lớn lớp `App` còn 699 dòng trong `_build_app_class`; dừng tách vì rủi ro giao diện lớn hơn lợi ích. Chi tiết ở `cycles/CYCLE-09.md`.
+Q6 tách tiếp phần dễ bảo trì mà không đổi hành vi: `_filter_plan` 226 → 121 dòng, `gui()` 713 → 23 dòng, `App.__init__` 213 → 16 dòng. Chi tiết lịch sử ở `cycles/CYCLE-09.md`.
 
-### CI không cần Excel
+### CI trên GitHub Actions
 
-`.github/workflows/tests.yml` chạy **17 test không cần Excel** trên cả `windows-latest` và `ubuntu-latest`; trên Windows chạy thêm `test_router.py` và `test_security_privacy.py` (có phần DPAPI thật). Workflow **không chạy Excel, không gọi cloud, không dùng khóa thật**. Các test cần Excel/GUI (`test_app.py --integration`, `test_read_boundary.py`, `test_real_like_plans.py`, `test_gui.py`, `test_ui_acceptance.py`, `test_headers.py`, `test_single_file_filter.py`, `test_diverse_scenarios_e2e.py`, benchmark) chỉ chạy trong `run_all_tests.ps1` trên máy Windows có Excel. Lượt này mới kiểm tra cú pháp YAML và chạy bộ chọn trên Windows; **CHƯA KIỂM CHỨNG** một lượt GitHub Actions thật trên Ubuntu.
+`.github/workflows/tests.yml` gồm 2 job chạy trên cả `windows-latest` và `ubuntu-latest` (không dùng Excel, không gọi cloud, không dùng khóa thật):
+
+- **`offline`:** chạy toàn bộ **47 suite offline** từ `tests_offline.txt` (chỉ Python stdlib); trên Windows chạy thêm `test_router.py` và `test_security_privacy.py`.
+- **`local-server`:** cài `requirements-server.txt` và chạy `test_local_server.py` (81 check).
+
+Các test cần Excel Desktop/GUI chỉ chạy cục bộ qua `run_all_tests.ps1` trên Windows có Microsoft Excel.
 
 Các file kết quả kiểm tra và benchmark nằm trong thư mục `results/`. `test_app.py` ghi theo chế độ chạy để các lần chạy không ghi đè lẫn nhau: `results/test-results-unit.json` (chỉ logic), `results/test-results.json` (đủ integration Excel), `results/test-results-ai.json` (có thêm AI cục bộ). Mỗi file ghi từng phép kiểm tra đã chạy. Đây không phải bằng chứng về mọi loại workbook hay khả năng chống mọi tấn công. Kết quả là dữ liệu giả, đáp án số học được tính độc lập.
 
@@ -126,7 +138,7 @@ Hiệu năng đo lại 2026-11-02 bằng 5 lần, lấy trung vị (`results/ben
 
 Lượt triển khai 0.1 có **79 kiểm tra đạt**, được giữ ở `results/test-results-v0.1.json`. Kết quả nghiệm thu 0.2 và số đo hiệu năng nằm trong `results/acceptance-v0.2.json`, `results/test-results.json`, `results/gui-test-results.json`, `results/cli-test-results.json` và các file `results/benchmark-*.json` (lưu ý: các benchmark này đo trên mã nguồn cũ hơn, xem UPGRADE_LOG vòng 8). Các phép kiểm tra giao diện/CLI dùng mock ở bước thực hiện để xác nhận cổng chấp nhận; bộ integration riêng chạy Excel desktop thật. Xem `release-notes-0.2.md` để biết lỗi đã vá, số đo và giới hạn của phép đo.
 
-Mã nguồn chính: `app.py`; API AI chỉ lập đề xuất: `ai_client.py`; bridge Excel: `excel_bridge.ps1`; chuẩn bị runtime: `setup-runtime.ps1`; mở giao diện: `start.cmd`. Không bổ sung thư viện ngoài, huấn luyện model hoặc dịch vụ cloud cho v1.
+Mã nguồn chính: `app.py` (lõi + Desktop GUI/CLI, 100% stdlib); `local_server.py` + `web_ui.html` (Local Workspace Server headless); `server.ps1` (vận hành server cục bộ); `ai_client.py` (API AI chỉ lập đề xuất); `excel_bridge.ps1` (bridge Excel Desktop); `setup-runtime.ps1` (chuẩn bị Ollama local); `start.cmd` (mở giao diện Desktop).
 
 Tài liệu tham chiếu: [Ollama Windows](https://docs.ollama.com/windows), [Structured outputs](https://docs.ollama.com/capabilities/structured-outputs), [Ollama local-only](https://docs.ollama.com/faq), [Microsoft Workbooks.Open](https://learn.microsoft.com/en-us/office/vba/api/excel.workbooks.open).
 
@@ -144,4 +156,4 @@ python -X utf8 app.py --source "examples/ho-so-mau.xlsx" --reference "examples/d
 
 Sau khi kiểm tra JSON, lưu đúng đối tượng `preview.plan` thành `plan.json`. Chạy lại cùng nguồn/sheet/hàng tiêu đề và tùy chọn PDF, dùng `--plan plan.json --approve TOKEN`, với TOKEN là `preview.approval_token` đã xem. Thay đổi bất kỳ thành phần được chấp nhận sẽ bị từ chối và cần xem trước lại. `--ref-header-row` hỗ trợ hàng tiêu đề riêng cho danh mục.
 
-Khởi động ứng dụng bằng `start.cmd` hoặc `python app.py` để trải nghiệm phiên bản **v0.7.1** với đầy đủ các nâng cấp mới nhất.
+Khởi động ứng dụng Desktop bằng `start.cmd` / `python app.py`, hoặc bật Local Workspace Server bằng `powershell -NoProfile -File .\server.ps1 start` để sử dụng **v1.9**.
