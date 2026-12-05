@@ -2463,6 +2463,159 @@ def run():
            and 'id="runsFilterBar"' in ui_83
            and "kind: 'correction'" in ui_83)
 
+        # 53. S-84: GET /api/runs/{id} returns populated output_preview for XLSX, CSV, Split, and Batch (empty on previewed)
+        det_xlsx_84 = client.get(f"/api/runs/{pv_sum.json()['run_id']}").json()
+        det_csv_84 = client.get(f"/api/runs/{pv_mj['run_id']}").json()
+        det_sp_84 = client.get(f'/api/runs/{sp_run_id}').json()
+        det_bv_84 = client.get(f'/api/runs/{bv_id}').json()
+        pv_only_84 = client.post('/api/jobs/preview', json={
+            'source_file_id': up_vn_80.json()['id'],
+            'prompt': 'chỉ xem trước cho output_preview rỗng',
+            'plan': {'action': 'scan', 'key': 'Lop'},
+        })
+        det_pv_only_84 = client.get(f"/api/runs/{pv_only_84.json()['run_id']}").json()
+        ok('S-84 GET /api/runs/{id} returns in-browser output_preview for XLSX, CSV, Split & Batch without disk paths',
+           len(det_xlsx_84.get('output_preview') or []) >= 2
+           and det_xlsx_84['output_preview'][0][0] == 'Nhom_chuan_hoa'
+           and len(det_csv_84.get('output_preview') or []) >= 4
+           and len(det_sp_84.get('output_preview') or []) >= 2
+           and det_sp_84['output_preview'][0] == ['Giá trị nhóm', 'File CSV', 'Số dòng']
+           and len(det_bv_84.get('output_preview') or []) >= 3
+           and det_bv_84['output_preview'][0] == ['STT', 'Tên file', 'Trạng thái', 'Tệp báo cáo / Lỗi']
+           and det_pv_only_84.get('output_preview') == []
+           and str(data_dir) not in json.dumps(det_xlsx_84))
+
+        # 54. S-85: Composite-key F3 summary (Lop, Hoc_ky) & F1 lookup (Ma_SV, Lop) E2E
+        f3_csv_85 = _csv_bytes([
+            ['Ma_SV', 'Lop', 'Hoc_ky', 'Diem'],
+            ['SV01', 'A1', 'HK1', '8'],
+            ['SV02', 'A1', 'HK1', '9'],
+            ['SV03', 'A1', 'HK2', '7'],
+        ])
+        f1_ref_85 = _csv_bytes([
+            ['Ma_SV', 'Lop', 'Xep_loai'],
+            ['SV01', 'A1', 'Gioi'],
+            ['SV02', 'A1', 'Xuat_sac'],
+            ['SV03', 'A1', 'Kha'],
+        ])
+        up_f3_85 = client.post('/api/files/upload', files={'file': ('f3_85.csv', f3_csv_85, 'text/csv')}).json()
+        up_ref_85 = client.post('/api/files/upload', files={'file': ('f1_ref_85.csv', f1_ref_85, 'text/csv')}).json()
+        pv_f3_85 = client.post('/api/jobs/preview', json={
+            'source_file_id': up_f3_85['id'],
+            'prompt': 'F3 tổng hợp đa nhóm',
+            'plan': {'action': 'summary', 'key': 'Lop, Hoc_ky', 'value': 'Diem', 'agg': 'sum', 'lenient_numbers': True, 'clean_output': True},
+        })
+        assert pv_f3_85.status_code == 200, pv_f3_85.text
+        ex_f3_85 = client.post('/api/jobs/execute', json={
+            'run_id': pv_f3_85.json()['run_id'], 'approval_token': pv_f3_85.json()['approval_token'],
+        })
+        assert ex_f3_85.status_code == 200, ex_f3_85.text
+        det_f3_85 = client.get(f"/api/runs/{pv_f3_85.json()['run_id']}").json()
+
+        pv_f1_85 = client.post('/api/jobs/preview', json={
+            'source_file_id': up_f3_85['id'], 'ref_file_id': up_ref_85['id'],
+            'prompt': 'F1 đối chiếu ghép cặp',
+            'plan': {'action': 'lookup', 'key': 'Ma_SV, Lop', 'ref_key': 'Ma_SV, Lop', 'ref_value': 'Xep_loai', 'clean_output': True},
+        })
+        assert pv_f1_85.status_code == 200, pv_f1_85.text
+        ex_f1_85 = client.post('/api/jobs/execute', json={
+            'run_id': pv_f1_85.json()['run_id'], 'approval_token': pv_f1_85.json()['approval_token'],
+        })
+        assert ex_f1_85.status_code == 200, ex_f1_85.text
+        det_f1_85 = client.get(f"/api/runs/{pv_f1_85.json()['run_id']}").json()
+        ok('S-85 F3 composite summary & F1 multi-key lookup execute E2E and expose output_preview',
+           ex_f3_85.json()['stats']['groups'] == 2
+           and str(ex_f3_85.json()['stats']['independent_total']) == '24.0'
+           and len(det_f3_85['output_preview']) == 3
+           and ex_f1_85.json()['stats']['matched'] == 3
+           and any('Gioi' in row for row in det_f1_85['output_preview'][1:]))
+
+        # 55. S-86: /api/ai/propose engine_mode validation, mocked Ollama local & auto fallback
+        bad_mode_86 = client.post('/api/ai/propose', json={
+            'source_file_id': up_f3_85['id'], 'prompt': 'tổng hợp', 'engine_mode': 'cloud_evil',
+        })
+        orig_req_plan_86 = local_server.ai_client.request_plan
+        ollama_calls_86 = []
+
+        def fake_ollama_ok_86(prompt, src_cols, ref_cols=(), provider=None, **kw):
+            ollama_calls_86.append(provider)
+            return {'action': 'summary', 'key': 'Lop', 'value': 'Diem', 'agg': 'sum'}
+
+        local_server.ai_client.request_plan = fake_ollama_ok_86
+        try:
+            ol_ok_86 = client.post('/api/ai/propose', json={
+                'source_file_id': up_f3_85['id'], 'prompt': 'câu mơ hồ để thử ollama', 'engine_mode': 'ollama',
+            })
+        finally:
+            local_server.ai_client.request_plan = orig_req_plan_86
+
+        def fake_ollama_down_86(*a, **kw):
+            raise RuntimeError('Ollama offline mock')
+
+        local_server.ai_client.request_plan = fake_ollama_down_86
+        try:
+            ol_err_86 = client.post('/api/ai/propose', json={
+                'source_file_id': up_f3_85['id'], 'prompt': 'câu mơ hồ để thử ollama', 'engine_mode': 'ollama',
+            })
+            auto_fb_86 = client.post('/api/ai/propose', json={
+                'source_file_id': up_f3_85['id'], 'prompt': 'câu hoàn toàn mơ hồ xyz123', 'engine_mode': 'auto',
+            })
+        finally:
+            local_server.ai_client.request_plan = orig_req_plan_86
+        ok('S-86 /api/ai/propose supports engine_mode (heuristic/auto/ollama), validates bad mode & handles offline Ollama cleanly',
+           bad_mode_86.status_code == 400
+           and ollama_calls_86 == ['ollama']
+           and ol_ok_86.status_code == 200 and ol_ok_86.json()['engine'] == 'ollama_local'
+           and ol_ok_86.json()['plan']['action'] == 'summary'
+           and ol_err_86.status_code == 400 and 'Ollama' in ol_err_86.json().get('detail', '')
+           and auto_fb_86.status_code == 200 and auto_fb_86.json()['engine'] == 'local_fallthrough')
+
+        # 56. S-87: Template JSON export/import round-trip, field stripping & all-or-nothing validation
+        u2_tpls_before_87 = anon.get('/api/templates', headers=hdr_a).json()['templates']
+        exp_87 = client.get('/api/templates/export')
+        assert exp_87.status_code == 200, exp_87.text
+        bad_imp_87 = anon.post('/api/templates/import', json={
+            'templates': [
+                {'name': 'Hop_le_nhung_bi_rollback', 'plan': {'action': 'scan', 'key': 'Lop'}},
+                {'name': 'Bad_action', 'plan': {'action': 'drop_database'}},
+            ]
+        }, headers=hdr_a)
+        u2_tpls_mid_87 = anon.get('/api/templates', headers=hdr_a).json()['templates']
+        imp_ok_87 = anon.post('/api/templates/import', json={
+            'templates': [
+                {
+                    'name': 'Imp_F3_VN',
+                    'plan': {
+                        'action': 'summary', 'key': 'Lop', 'value': 'Diem', 'agg': 'sum',
+                        'lenient_numbers': True, 'approval_token': 'rogue_tok', 'evil': 'drop',
+                    },
+                },
+            ]
+        }, headers=hdr_a)
+        u2_tpls_after_87 = anon.get('/api/templates', headers=hdr_a).json()['templates']
+        imp_row_87 = next((t for t in u2_tpls_after_87 if t['name'] == 'Imp_F3_VN'), None)
+        ok('S-87 GET/POST /api/templates/export|import validates atomically, strips rogue keys & round-trips safely',
+           exp_87.status_code == 200 and exp_87.json()['version'] == 1 and isinstance(exp_87.json()['templates'], list)
+           and bad_imp_87.status_code == 400
+           and len(u2_tpls_mid_87) == len(u2_tpls_before_87)
+           and imp_ok_87.status_code == 200 and imp_ok_87.json()['imported'] == 1
+           and imp_row_87 is not None
+           and imp_row_87['plan'].get('lenient_numbers') is True
+           and 'approval_token' not in imp_row_87['plan'] and 'evil' not in imp_row_87['plan'])
+
+        # 57. S-88: Web UI v2.2 exposes F1/F3 composite keys, Ollama selector, select-all, drag-drop, template portability & output preview
+        ui_88 = anon.get('/').text
+        ok('S-88 Web UI v2.2 exposes pbExtraKeys, toggleKeyChip, aiEngineMode, mergeChkAll, uploadDropZone, template JSON export/import & output_preview',
+           'id="pbExtraKeys"' in ui_88
+           and 'toggleKeyChip(' in ui_88
+           and 'id="aiEngineMode"' in ui_88
+           and 'id="mergeChkAll"' in ui_88
+           and 'toggleAllFiles(' in ui_88
+           and 'id="uploadDropZone"' in ui_88
+           and 'exportTemplates(' in ui_88
+           and 'importTemplatesFile(' in ui_88
+           and 'd.output_preview' in ui_88)
+
     excel_app.WORK = orig_work
     print(f'\nAll {len(CHECKS)} local-server checks passed.')
 

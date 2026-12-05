@@ -333,6 +333,52 @@ def _csv_to_safe_xlsx_bytes(raw_csv: bytes, sheet_title: str = 'Bao_cao', max_ro
         wb.close()
 
 
+def _extract_output_preview_rows(
+    target: Path,
+    report_detail: dict | None,
+    max_rows: int = 40,
+    max_cols: int = 10,
+) -> list[list[str]]:
+    """Extract header + up to max_rows preview rows from a completed run artifact
+    (.xlsx result sheet, .csv output, batch_summary.json, or split index.json)
+    using pure Python (no Excel COM)."""
+    table_rows: list[list[str]] = []
+    if target.is_file() and target.suffix.lower() == '.xlsx':
+        import openpyxl
+
+        wb = openpyxl.load_workbook(target, data_only=True, read_only=True)
+        try:
+            sh_name = (report_detail or {}).get('result_sheet')
+            ws = wb[sh_name] if (sh_name and sh_name in wb.sheetnames) else wb.worksheets[0]
+            for i, r in enumerate(ws.iter_rows(values_only=True)):
+                if i > max_rows:
+                    break
+                table_rows.append(['' if v is None else str(v) for v in r[:max_cols]])
+        finally:
+            wb.close()
+    elif target.is_file() and target.suffix.lower() == '.csv':
+        with open(target, encoding='utf-8-sig', newline='') as fh:
+            for i, r in enumerate(csv.reader(fh)):
+                if i > max_rows:
+                    break
+                table_rows.append([str(v) for v in r[:max_cols]])
+    elif target.is_dir():
+        if (target / 'batch_summary.json').is_file():
+            bs = json.loads((target / 'batch_summary.json').read_text(encoding='utf-8'))
+            table_rows.append(['STT', 'Tên file', 'Trạng thái', 'Tệp báo cáo / Lỗi'])
+            for item in bs.get('results', [])[:max_rows]:
+                table_rows.append([
+                    str(item.get('index', '')), str(item.get('orig_name', '')),
+                    str(item.get('status', '')), str(item.get('output_file') or item.get('error') or ''),
+                ])
+        elif (target / 'index.json').is_file():
+            idx = json.loads((target / 'index.json').read_text(encoding='utf-8'))
+            table_rows.append(['Giá trị nhóm', 'File CSV', 'Số dòng'])
+            for item in idx.get('files', [])[:max_rows]:
+                table_rows.append([str(item.get('value', '')), str(item.get('file', '')), str(item.get('rows', ''))])
+    return table_rows
+
+
 def _build_run_report_pdf(run_row: sqlite3.Row, report_detail: dict | None, target: Path) -> bytes:
     """Render a clean Unicode Vietnamese PDF report for any completed run
     (XLSX, CSV, split, or batch) headlessly via ReportLab (no Excel COM).
@@ -399,40 +445,7 @@ def _build_run_report_pdf(run_row: sqlite3.Row, report_detail: dict | None, targ
         story.extend([st_tbl, Spacer(1, 10)])
 
     # Extract up to 40 preview rows from the produced artifact (capped to keep PDF fast & compact).
-    table_rows: list[list[str]] = []
-    if target.is_file() and target.suffix.lower() == '.xlsx':
-        import openpyxl
-
-        wb = openpyxl.load_workbook(target, data_only=True, read_only=True)
-        try:
-            sh_name = (report_detail or {}).get('result_sheet')
-            ws = wb[sh_name] if (sh_name and sh_name in wb.sheetnames) else wb.worksheets[0]
-            for i, r in enumerate(ws.iter_rows(values_only=True)):
-                if i > 40:
-                    break
-                table_rows.append(['' if v is None else str(v) for v in r[:10]])
-        finally:
-            wb.close()
-    elif target.is_file() and target.suffix.lower() == '.csv':
-        with open(target, encoding='utf-8-sig', newline='') as fh:
-            for i, r in enumerate(csv.reader(fh)):
-                if i > 40:
-                    break
-                table_rows.append([str(v) for v in r[:10]])
-    elif target.is_dir():
-        if (target / 'batch_summary.json').is_file():
-            bs = json.loads((target / 'batch_summary.json').read_text(encoding='utf-8'))
-            table_rows.append(['STT', 'Tên file', 'Trạng thái', 'Tệp báo cáo / Lỗi'])
-            for item in bs.get('results', [])[:40]:
-                table_rows.append([
-                    str(item.get('index', '')), str(item.get('orig_name', '')),
-                    str(item.get('status', '')), str(item.get('output_file') or item.get('error') or ''),
-                ])
-        elif (target / 'index.json').is_file():
-            idx = json.loads((target / 'index.json').read_text(encoding='utf-8'))
-            table_rows.append(['Giá trị nhóm', 'File CSV', 'Số dòng'])
-            for item in idx.get('files', [])[:40]:
-                table_rows.append([str(item.get('value', '')), str(item.get('file', '')), str(item.get('rows', ''))])
+    table_rows = _extract_output_preview_rows(target, report_detail, max_rows=40, max_cols=10)
 
     if table_rows:
         ncols = max(len(r) for r in table_rows)
@@ -635,6 +648,7 @@ class ProposeReq(BaseModel):
     header_row: int | None = None
     ref_sheet: str = ''
     ref_header_row: int | None = None
+    engine_mode: str = 'heuristic'
 
 
 class PreviewReq(BaseModel):
@@ -683,6 +697,10 @@ class BatchPreviewReq(BaseModel):
 class TemplateReq(BaseModel):
     name: str
     plan: dict[str, Any]
+
+
+class TemplatesImportReq(BaseModel):
+    templates: list[TemplateReq]
 
 
 class FeedbackReq(BaseModel):
@@ -1179,6 +1197,10 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f'Không đọc được bảng: {exc}')
 
+        mode = (req.engine_mode or 'heuristic').strip().lower()
+        if mode not in ('heuristic', 'auto', 'ollama'):
+            raise HTTPException(status_code=400, detail='engine_mode chỉ hỗ trợ heuristic, auto hoặc ollama.')
+
         src_cols = list(src_snap['headers'])
         ref_cols = list(ref_snap['headers']) if ref_snap else []
         clean_prompt = ai_client.PrivacyGuard.anonymize_prompt(prompt)
@@ -1186,7 +1208,23 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         clean_ref, ref_map = ai_client.PrivacyGuard.anonymize_columns(ref_cols)
         mapping = {**src_map, **ref_map}
 
+        if mode == 'ollama':
+            try:
+                o_plan = ai_client.request_plan(prompt, src_cols, ref_cols, provider='ollama')
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f'Ollama cục bộ chưa sẵn sàng: {exc}')
+            safe_o_plan = ai_client.sanitize_plan(dict(o_plan), src_cols, ref_cols)
+            return {'plan': safe_o_plan, 'prompt_masked': clean_prompt, 'engine': 'ollama_local'}
+
         plan = ai_client.infer_smart_plan(clean_prompt, clean_src, clean_ref)
+        if plan is None and mode == 'auto':
+            try:
+                o_plan = ai_client.request_plan(prompt, src_cols, ref_cols, provider='ollama')
+                if isinstance(o_plan, dict) and o_plan.get('action') and o_plan.get('action') != 'clarify':
+                    safe_o_plan = ai_client.sanitize_plan(dict(o_plan), src_cols, ref_cols)
+                    return {'plan': safe_o_plan, 'prompt_masked': clean_prompt, 'engine': 'ollama_local'}
+            except Exception:
+                pass
         if plan is None:
             conn = db_conn()
             try:
@@ -1801,6 +1839,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             if k in excel_app._TEMPLATE_FIELDS or k in ('file_ids', 'sheet', 'header_row', 'ref_sheet', 'ref_header_row', 'keep')
         }
         report_detail = None
+        output_preview: list[list[str]] = []
         if row['output_path']:
             user_out_root = (outputs_dir / str(user['id'])).resolve()
             target = Path(row['output_path']).resolve()
@@ -1827,6 +1866,11 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                         except (OSError, ValueError):
                             pass
                         break
+                if row['status'] == 'completed' and target.exists():
+                    try:
+                        output_preview = _extract_output_preview_rows(target, report_detail, max_rows=30, max_cols=12)
+                    except Exception:
+                        output_preview = []
         detail = {
             'id': row['id'],
             'action': row['action'],
@@ -1841,6 +1885,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             'error': row['error'],
             'created_at': row['created_at'],
             'report': report_detail,
+            'output_preview': output_preview,
         }
         if row['status'] in ('previewed', 'failed'):
             detail['approval_token'] = row['approval_token']
@@ -2036,6 +2081,63 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         finally:
             conn.close()
         return {'id': row['id'], 'name': name, 'plan': safe_plan}
+
+    _ALLOWED_TPL_ACTIONS = ('lookup', 'summary', 'clean', 'filter', 'verify', 'scan', 'split', 'dedupe')
+
+    @api.get('/api/templates/export')
+    def export_templates(user: dict = Depends(require_user)):
+        conn = db_conn()
+        try:
+            rows = conn.execute(
+                'SELECT name, plan_json FROM plan_templates WHERE user_id = ? ORDER BY name ASC',
+                (user['id'],),
+            ).fetchall()
+        finally:
+            conn.close()
+        items = []
+        for r in rows:
+            raw_plan = json.loads(r['plan_json'])
+            safe_plan = {k: v for k, v in raw_plan.items() if k in excel_app._TEMPLATE_FIELDS}
+            items.append({'name': r['name'], 'plan': safe_plan})
+        return {'version': 1, 'exported_at': _now_iso(), 'templates': items}
+
+    @api.post('/api/templates/import')
+    def import_templates(req: TemplatesImportReq, user: dict = Depends(require_user)):
+        if not req.templates or len(req.templates) > 100:
+            raise HTTPException(status_code=400, detail='Số lượng template nhập phải từ 1 đến 100.')
+        validated: list[tuple[str, str]] = []
+        for item in req.templates:
+            name = item.name.strip()
+            if not name or len(name) > 80:
+                raise HTTPException(status_code=400, detail='Mỗi template phải có tên dài 1-80 ký tự.')
+            if not isinstance(item.plan, dict):
+                raise HTTPException(status_code=400, detail=f'Kế hoạch của template "{name}" không hợp lệ.')
+            safe_plan = {k: v for k, v in item.plan.items() if k in excel_app._TEMPLATE_FIELDS}
+            if safe_plan.get('action') not in _ALLOWED_TPL_ACTIONS:
+                raise HTTPException(status_code=400, detail=f'Action của template "{name}" không hợp lệ.')
+            validated.append((name, json.dumps(safe_plan, ensure_ascii=False)))
+        now = _now_iso()
+        conn = db_conn(isolation_level=None)
+        try:
+            conn.execute('BEGIN IMMEDIATE')
+            try:
+                for name, plan_json in validated:
+                    conn.execute(
+                        """
+                        INSERT INTO plan_templates (user_id, name, plan_json, created_at)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(user_id, name) DO UPDATE SET plan_json = excluded.plan_json, created_at = excluded.created_at
+                        """,
+                        (user['id'], name, plan_json, now),
+                    )
+                conn.execute('COMMIT')
+            except BaseException:
+                if conn.in_transaction:
+                    conn.execute('ROLLBACK')
+                raise
+        finally:
+            conn.close()
+        return {'imported': len(validated)}
 
     @api.delete('/api/templates/{tpl_id}')
     def delete_template(tpl_id: int, user: dict = Depends(require_user)):

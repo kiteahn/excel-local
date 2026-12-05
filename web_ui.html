@@ -32,6 +32,8 @@
     .stat-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
     .pill { background: #fff; border: 1px solid #cbd5e1; border-radius: 999px; padding: 3px 10px; font-size: 12px; color: #0f172a; }
     details summary { cursor: pointer; font-size: 13px; color: #475569; font-weight: 600; margin-top: 8px; }
+    .dropzone { border: 1.5px dashed #cbd5e1; border-radius: 8px; padding: 10px 12px; transition: border-color .15s, background .15s; }
+    .dropzone.drag { border-color: #16a34a; background: #f0fdf4; }
   </style>
 </head>
 <body>
@@ -63,9 +65,11 @@
     <div id="statsBar" class="card" style="padding:12px 18px;font-size:13px;color:#334155;">Đang tải thống kê...</div>
     <div class="card">
       <h2>1. Nạp bảng tính & Phân tích AI cục bộ</h2>
-      <div class="row">
-        <div class="col"><label>Tải file (.csv / .xlsx — có thể chọn nhiều tệp)</label><input id="fileInput" type="file" multiple accept=".csv,.xlsx" /></div>
-        <div><button onclick="uploadFile()">Tải lên</button></div>
+      <div id="uploadDropZone" class="dropzone" ondragover="onUploadDrag(event, true)" ondragleave="onUploadDrag(event, false)" ondrop="onUploadDrop(event)">
+        <div class="row">
+          <div class="col"><label>Tải file (.csv / .xlsx — chọn hoặc kéo thả nhiều tệp)</label><input id="fileInput" type="file" multiple accept=".csv,.xlsx" /></div>
+          <div><button onclick="uploadFile()">Tải lên</button></div>
+        </div>
       </div>
       <div class="row" style="margin-top:10px;">
         <div class="col"><label>File nguồn</label><select id="srcSelect" onchange="syncFileMeta()"></select></div>
@@ -100,7 +104,7 @@
           </div>
           <div class="col" id="pbKeyWrap">
             <label id="pbKeyLabel">Cột khóa / nhóm</label>
-            <select id="pbKey" onchange="syncPlanFromBuilder()"></select>
+            <select id="pbKey" onchange="renderKeyChips();syncPlanFromBuilder()"></select>
           </div>
           <div class="col" id="pbValueWrap">
             <label>Cột giá trị</label>
@@ -138,6 +142,15 @@
             </label>
           </div>
         </div>
+        <div id="pbExtraKeysWrap" class="hidden" style="margin-top:6px;">
+          <label>Khóa phụ ghép cặp / đa nhóm (F1 lookup · F3 summary — bấm chip hoặc gõ cách dấu phẩy)</label>
+          <input id="pbExtraKeys" placeholder="Để trống nếu chỉ dùng 1 cột khóa chính" oninput="syncPlanFromBuilder();renderKeyChips()" />
+          <div id="pbKeyChips" class="chips"></div>
+        </div>
+        <div id="pbExtraRefKeysWrap" class="hidden" style="margin-top:6px;">
+          <label>Khóa đối chiếu phụ tương ứng (F1 lookup — cùng số lượng cột với khóa nguồn)</label>
+          <input id="pbExtraRefKeys" placeholder="Để trống nếu chỉ đối chiếu 1 cột khóa" oninput="syncPlanFromBuilder()" />
+        </div>
         <div id="pbColsWrap" style="margin-top:6px;">
           <label id="pbColsLabel">Cột bổ sung / so sánh (bấm chọn nhanh hoặc nhập cách nhau bằng dấu phẩy)</label>
           <input id="pbCols" placeholder="Để trống nếu dùng mặc định" oninput="syncPlanFromBuilder();renderColChips()" />
@@ -156,6 +169,11 @@
         </div>
       </div>
       <div class="row" style="margin-top:10px;">
+        <select id="aiEngineMode" style="width:auto;min-width:210px;">
+          <option value="heuristic">AI: Heuristic Siêu tốc (0ms)</option>
+          <option value="auto">AI: Tự động (Heuristic → Ollama)</option>
+          <option value="ollama">AI: Ollama Cục bộ (127.0.0.1:11435)</option>
+        </select>
         <button onclick="proposePlan()">AI đề xuất cục bộ</button>
         <button class="sec" onclick="previewJob()">Xem trước &amp; Cấp token</button>
         <button id="execBtn" onclick="executeJob()">Thực thi theo token</button>
@@ -313,10 +331,25 @@ async function loadStats() {
     document.getElementById('statsBar').innerHTML = `<b>Tổng quan workspace:</b> ${Number(s.files_count)} tệp · ${Number(s.runs_total)} phiên (${Number(s.runs_completed)} hoàn tất, ${Number(s.runs_failed)} lỗi) · ${Number(s.templates_count)} template` + (acts ? ` <span style="color:#64748b;">| ${acts}</span>` : '');
   } catch (_) {}
 }
+function onUploadDrag(e, isOver) {
+  e.preventDefault();
+  const dz = document.getElementById('uploadDropZone');
+  if (dz) dz.classList.toggle('drag', !!isOver);
+}
+async function onUploadDrop(e) {
+  e.preventDefault();
+  onUploadDrag(e, false);
+  const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+  await uploadFilesList(files);
+}
 async function uploadFile() {
   const input = document.getElementById('fileInput');
   const files = Array.from(input.files || []);
-  if (!files.length) return;
+  await uploadFilesList(files);
+  input.value = '';
+}
+async function uploadFilesList(files) {
+  if (!files || !files.length) return;
   let okCount = 0;
   const errs = [];
   let lastInfo = '';
@@ -330,7 +363,6 @@ async function uploadFile() {
       errs.push(`${f.name}: ${e.message}`);
     }
   }
-  input.value = '';
   if (files.length === 1 && okCount === 1) {
     document.getElementById('jobMsg').textContent = `Đã nạp ${lastInfo}`;
   } else if (errs.length === 0) {
@@ -395,6 +427,31 @@ function toggleColChip(idx) {
   renderColChips();
   syncPlanFromBuilder();
 }
+function renderKeyChips() {
+  const wrap = document.getElementById('pbKeyChips');
+  if (!wrap) return;
+  const headers = _currentSrcHeaders();
+  const mainKey = document.getElementById('pbKey') ? document.getElementById('pbKey').value : '';
+  const extraEl = document.getElementById('pbExtraKeys');
+  const chosen = new Set(String(extraEl ? extraEl.value : '').split(',').map(s => s.trim()).filter(Boolean));
+  wrap.innerHTML = headers
+    .map((h, i) => h === mainKey ? '' : `<button type="button" class="chip${chosen.has(h) ? ' on' : ''}" onclick="toggleKeyChip(${i})">${esc(h)}</button>`)
+    .join('');
+}
+function toggleKeyChip(idx) {
+  const headers = _currentSrcHeaders();
+  const col = headers[idx];
+  const mainKey = document.getElementById('pbKey') ? document.getElementById('pbKey').value : '';
+  if (!col || col === mainKey) return;
+  const extraEl = document.getElementById('pbExtraKeys');
+  if (!extraEl) return;
+  const list = String(extraEl.value || '').split(',').map(s => s.trim()).filter(s => s && s !== mainKey);
+  const pos = list.indexOf(col);
+  if (pos >= 0) list.splice(pos, 1); else list.push(col);
+  extraEl.value = list.join(', ');
+  renderKeyChips();
+  syncPlanFromBuilder();
+}
 function syncBuilderVisibility() {
   const act = document.getElementById('pbAction').value;
   const show = (id, yes) => { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', !yes); };
@@ -403,6 +460,8 @@ function syncBuilderVisibility() {
   show('pbFilterWrap', act === 'filter');
   show('pbRefKeyWrap', act === 'lookup' || act === 'verify');
   show('pbRefValWrap', act === 'lookup');
+  show('pbExtraKeysWrap', act === 'summary' || act === 'lookup');
+  show('pbExtraRefKeysWrap', act === 'lookup');
   show('pbThrWrap', act === 'dedupe');
   show('pbFoldWrap', act === 'dedupe');
   show('pbColsWrap', ['filter', 'verify', 'scan', 'split', 'dedupe', 'summary'].includes(act));
@@ -424,7 +483,11 @@ function syncPlanFromBuilder() {
   const act = document.getElementById('pbAction').value;
   const plan = { action: act };
   const key = document.getElementById('pbKey').value || '';
-  if (key || act !== 'scan') plan.key = key;
+  const extraK = (act === 'summary' || act === 'lookup') && document.getElementById('pbExtraKeys')
+    ? String(document.getElementById('pbExtraKeys').value || '').split(',').map(s => s.trim()).filter(s => s && s !== key)
+    : [];
+  const fullKey = [key, ...extraK].filter(Boolean).join(', ');
+  if (fullKey || act !== 'scan') plan.key = fullKey;
   const cols = String(document.getElementById('pbCols').value || '').trim();
   if (act === 'summary') {
     const agg = document.getElementById('pbAgg').value || 'sum';
@@ -435,7 +498,11 @@ function syncPlanFromBuilder() {
     plan.value = String(document.getElementById('pbFilterVal').value || '*').trim() || '*';
     if (cols) plan.selected_columns = cols;
   } else if (act === 'lookup') {
-    plan.ref_key = document.getElementById('pbRefKey').value || '';
+    const rk = document.getElementById('pbRefKey').value || '';
+    const extraRK = document.getElementById('pbExtraRefKeys')
+      ? String(document.getElementById('pbExtraRefKeys').value || '').split(',').map(s => s.trim()).filter(s => s && s !== rk)
+      : [];
+    plan.ref_key = [rk, ...extraRK].filter(Boolean).join(', ');
     plan.ref_value = document.getElementById('pbRefValue').value || '';
   } else if (act === 'verify') {
     plan.ref_key = document.getElementById('pbRefKey').value || '';
@@ -460,6 +527,7 @@ function onBuilderActionChange() {
   syncBuilderVisibility();
   const act = document.getElementById('pbAction').value;
   _fillColSelect('pbKey', _currentSrcHeaders(), act === 'scan', document.getElementById('pbKey').value);
+  renderKeyChips();
   syncPlanFromBuilder();
 }
 function syncBuilderFromPlan(plan) {
@@ -471,9 +539,18 @@ function syncBuilderFromPlan(plan) {
   syncBuilderVisibility();
   const srcHdrs = _currentSrcHeaders();
   const refHdrs = _currentRefHeaders();
-  _fillColSelect('pbKey', srcHdrs, plan.action === 'scan', plan.key || '');
+  const kParts = String(plan.key || '').split(',').map(s => s.trim()).filter(Boolean);
+  const rkParts = String(plan.ref_key || '').split(',').map(s => s.trim()).filter(Boolean);
+  const isMultiKey = plan.action === 'summary' || plan.action === 'lookup';
+  _fillColSelect('pbKey', srcHdrs, plan.action === 'scan', (isMultiKey && kParts.length > 1) ? kParts[0] : (plan.key || ''));
+  if (document.getElementById('pbExtraKeys')) {
+    document.getElementById('pbExtraKeys').value = (isMultiKey && kParts.length > 1) ? kParts.slice(1).join(', ') : '';
+  }
   _fillColSelect('pbValue', srcHdrs, false, plan.value || '');
-  _fillColSelect('pbRefKey', refHdrs, false, plan.ref_key || '');
+  _fillColSelect('pbRefKey', refHdrs, false, (plan.action === 'lookup' && rkParts.length > 1) ? rkParts[0] : (plan.ref_key || ''));
+  if (document.getElementById('pbExtraRefKeys')) {
+    document.getElementById('pbExtraRefKeys').value = (plan.action === 'lookup' && rkParts.length > 1) ? rkParts.slice(1).join(', ') : '';
+  }
   _fillColSelect('pbRefValue', refHdrs, false, plan.ref_value || '');
   if (plan.agg) document.getElementById('pbAgg').value = plan.agg;
   if (plan.action === 'filter') document.getElementById('pbFilterVal').value = plan.value || '*';
@@ -489,6 +566,7 @@ function syncBuilderFromPlan(plan) {
   if (typeof plan.clean_output === 'boolean' && document.getElementById('pbCleanOut')) {
     document.getElementById('pbCleanOut').checked = plan.clean_output;
   }
+  renderKeyChips();
   renderColChips();
 }
 function renderFileSample(s) {
@@ -537,6 +615,8 @@ async function onSheetOrHeaderChange(side) {
       _fillColSelect('pbKey', hdrs, act === 'scan', '');
       const defVal = hdrs.length > 1 ? hdrs[hdrs.length - 1] : (hdrs[0] || '');
       _fillColSelect('pbValue', hdrs, false, defVal);
+      if (document.getElementById('pbExtraKeys')) document.getElementById('pbExtraKeys').value = '';
+      renderKeyChips();
       renderColChips();
       syncPlanFromBuilder();
       const box = document.getElementById('fileSampleBox');
@@ -546,6 +626,7 @@ async function onSheetOrHeaderChange(side) {
       _fillColSelect('pbRefKey', hdrs, false, '');
       const defRefVal = hdrs.length > 1 ? hdrs[hdrs.length - 1] : (hdrs[0] || '');
       _fillColSelect('pbRefValue', hdrs, false, defRefVal);
+      if (document.getElementById('pbExtraRefKeys')) document.getElementById('pbExtraRefKeys').value = '';
       syncPlanFromBuilder();
     }
   } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi đọc sheet/tiêu đề: ' + e.message; }
@@ -577,8 +658,21 @@ function syncFileMeta() {
   const defRefVal = ref && Array.isArray(ref.headers) && ref.headers.length > 1 ? ref.headers[ref.headers.length - 1] : '';
   _fillColSelect('pbRefValue', ref ? ref.headers : [], false, (document.getElementById('pbRefValue') && document.getElementById('pbRefValue').value) || defRefVal);
   syncBuilderVisibility();
+  renderKeyChips();
   renderColChips();
   if (src && !document.getElementById('planJson').value.trim()) syncPlanFromBuilder();
+}
+function toggleAllFiles(checked) {
+  document.querySelectorAll('.mergeChk').forEach(el => { el.checked = !!checked; });
+  updateSelectedFilesCount();
+}
+function updateSelectedFilesCount() {
+  const all = Array.from(document.querySelectorAll('.mergeChk'));
+  const checked = all.filter(el => el.checked).length;
+  const badge = document.getElementById('selectedFilesCount');
+  if (badge) badge.textContent = `Đã chọn ${checked} tệp`;
+  const master = document.getElementById('mergeChkAll');
+  if (master) master.checked = all.length > 0 && checked === all.length;
 }
 async function loadFiles() {
   const res = await api('/api/files');
@@ -590,8 +684,8 @@ async function loadFiles() {
     s.innerHTML += opt; r.innerHTML += opt;
   });
   syncFileMeta();
-  const rows = loadedFiles.map(f => `<tr><td><input type="checkbox" class="mergeChk" value="${Number(f.id)}" style="width:auto;" /></td><td>#${Number(f.id)}</td><td>${esc(f.orig_name)}</td><td>${esc((f.sheets || []).join(', '))}</td><td>${esc((f.headers || []).slice(0, 6).join(', '))}</td><td>${Number(f.row_count)}</td><td><button class="danger" onclick="delFile(${Number(f.id)})">Xóa</button></td></tr>`).join('');
-  document.getElementById('tab-files').innerHTML = `<div class="row" style="margin-bottom:10px;justify-content:space-between;align-items:center;"><div style="font-size:13px;color:#475569;">Chọn >= 2 file rồi bấm Merge (CSV cùng cột) hoặc chạy hàng loạt Batch Scan / Verify theo kế hoạch JSON hiện tại.</div><div class="row" style="gap:6px;"><button class="sec" onclick="previewMerge()">Xem trước Merge</button><button class="sec" onclick="previewBatch('scan')">Batch Scan</button><button class="sec" onclick="previewBatch('verify')">Batch Verify</button></div></div><table><tr><th>Chọn</th><th>ID</th><th>Tên file</th><th>Sheets</th><th>Cột</th><th>Số dòng</th><th></th></tr>${rows}</table>`;
+  const rows = loadedFiles.map(f => `<tr><td><input type="checkbox" class="mergeChk" value="${Number(f.id)}" onchange="updateSelectedFilesCount()" style="width:auto;" /></td><td>#${Number(f.id)}</td><td>${esc(f.orig_name)}</td><td>${esc((f.sheets || []).join(', '))}</td><td>${esc((f.headers || []).slice(0, 6).join(', '))}</td><td>${Number(f.row_count)}</td><td><button class="danger" onclick="delFile(${Number(f.id)})">Xóa</button></td></tr>`).join('');
+  document.getElementById('tab-files').innerHTML = `<div class="row" style="margin-bottom:10px;justify-content:space-between;align-items:center;"><div style="font-size:13px;color:#475569;"><span id="selectedFilesCount" style="font-weight:600;color:#0f172a;">Đã chọn 0 tệp</span> · Chọn >= 2 file rồi bấm Merge (CSV cùng cột) hoặc chạy hàng loạt Batch Scan / Verify theo kế hoạch JSON hiện tại.</div><div class="row" style="gap:6px;"><button class="sec" onclick="previewMerge()">Xem trước Merge</button><button class="sec" onclick="previewBatch('scan')">Batch Scan</button><button class="sec" onclick="previewBatch('verify')">Batch Verify</button></div></div><table><tr><th><label style="display:flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input id="mergeChkAll" type="checkbox" onchange="toggleAllFiles(this.checked)" style="width:auto;" /> Chọn</label></th><th>ID</th><th>Tên file</th><th>Sheets</th><th>Cột</th><th>Số dòng</th><th></th></tr>${rows}</table>`;
 }
 async function delFile(id) {
   try {
@@ -633,10 +727,11 @@ async function proposePlan() {
   const header_row = Math.max(1, Number(document.getElementById('srcHeader').value) || 1);
   const ref_sheet = document.getElementById('refSheet').value || '';
   const ref_header_row = Math.max(1, Number(document.getElementById('refHeader').value) || 1);
+  const engine_mode = document.getElementById('aiEngineMode') ? document.getElementById('aiEngineMode').value : 'heuristic';
   try {
     const res = await api('/api/ai/propose', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ source_file_id, ref_file_id: refVal ? Number(refVal) : null, prompt, sheet, header_row, ref_sheet, ref_header_row })
+      body: JSON.stringify({ source_file_id, ref_file_id: refVal ? Number(refVal) : null, prompt, sheet, header_row, ref_sheet, ref_header_row, engine_mode })
     });
     const act = res.plan && res.plan.action;
     if (res.plan && typeof res.plan === 'object') {
@@ -919,10 +1014,16 @@ async function viewRunDetail(id) {
     const errInfo = d.error ? `<div class="msg" style="color:#dc2626;"><b>Lỗi:</b> ${esc(d.error)}</div>` : '';
     const items = (d.report && Array.isArray(d.report.results)) ? d.report.results : [];
     const lines = items.map(it => `<tr><td>#${Number(it.index || 0)}</td><td>${esc(it.orig_name)}</td><td>${esc(it.status)}</td><td>${esc(it.error || it.output_file || '')}</td></tr>`).join('');
+    let outHtml = '';
+    if (Array.isArray(d.output_preview) && d.output_preview.length > 0) {
+      const outHdr = d.output_preview[0] || [];
+      const outBody = d.output_preview.slice(1);
+      outHtml = `<div style="margin-top:8px;"><div style="font-size:12px;font-weight:600;color:#334155;margin-bottom:4px;">Xem nhanh kết quả đã xuất (${outBody.length} dòng đầu):</div><div style="overflow:auto;max-height:260px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;"><table><tr>${outHdr.map(c => `<th>${esc(c)}</th>`).join('')}</tr>${outBody.map(rw => `<tr>${rw.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div></div>`;
+    }
     box.classList.remove('hidden');
     box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;"><b>Chi tiết Run #${Number(id)} (${esc(d.action)} · ${esc(d.status)})</b><div>${reuseBtn}<button class="danger" onclick="document.getElementById('f6bBox').classList.add('hidden')">Đóng</button></div></div>`
       + (statPills ? `<div class="stat-pills" style="margin-top:8px;">${statPills}</div>` : '')
-      + shaInfo + pres + errInfo
+      + shaInfo + pres + errInfo + outHtml
       + (lines ? `<table style="margin-top:8px;"><tr><th>#</th><th>File</th><th>Trạng thái</th><th>Kết quả / Lỗi</th></tr>${lines}</table>` : '');
   } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi xem chi tiết: ' + e.message; }
 }
@@ -1033,7 +1134,42 @@ async function loadTemplates() {
   const res = await api('/api/templates');
   loadedTemplates = res.templates;
   const rows = res.templates.map((t, i) => `<tr><td>${esc(t.name)}</td><td>${esc(t.plan.action)}</td><td><button class="sec" onclick="applyTpl(${i})">Nạp</button> <button class="danger" onclick="delTpl(${Number(t.id)})">Xóa</button></td></tr>`).join('');
-  document.getElementById('tab-templates').innerHTML = `<table><tr><th>Tên</th><th>Thao tác</th><th>Hành động</th></tr>${rows}</table>`;
+  const bar = `<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;"><div id="tplMsg" style="font-size:13px;color:#475569;">Tổng ${res.templates.length} template trong SQLite.</div><div style="display:flex;gap:6px;"><button type="button" class="sec" style="padding:6px 10px;font-size:12px;" onclick="exportTemplates()">Xuất JSON</button><label style="background:#334155;color:#fff;border-radius:6px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;margin:0;">Nhập JSON<input id="tplImportInput" type="file" accept=".json" onchange="importTemplatesFile(this)" style="display:none;" /></label></div></div>`;
+  document.getElementById('tab-templates').innerHTML = `${bar}<table><tr><th>Tên</th><th>Thao tác</th><th>Hành động</th></tr>${rows}</table>`;
+}
+async function exportTemplates() {
+  try {
+    const data = await api('/api/templates/export');
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'excel_local_templates.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+    const m = document.getElementById('tplMsg');
+    if (m) m.textContent = `Đã xuất ${(data.templates || []).length} template.`;
+  } catch (e) { const m = document.getElementById('tplMsg'); if (m) m.textContent = 'Lỗi xuất JSON: ' + e.message; }
+}
+async function importTemplatesFile(input) {
+  const f = input && input.files && input.files[0];
+  if (!f) return;
+  try {
+    const parsed = JSON.parse(await f.text());
+    const templates = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.templates) ? parsed.templates : null);
+    if (!templates) throw new Error('Tệp JSON phải có trường templates.');
+    const r = await api('/api/templates/import', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ templates }),
+    });
+    await Promise.all([loadTemplates(), loadStats()]);
+    const m = document.getElementById('tplMsg');
+    if (m) m.textContent = `Đã nhập ${Number(r.imported)} template.`;
+  } catch (e) {
+    const m = document.getElementById('tplMsg');
+    if (m) m.textContent = 'Lỗi nhập JSON: ' + e.message;
+  } finally {
+    if (input) input.value = '';
+  }
 }
 async function delTpl(id) { await api('/api/templates/' + id, {method:'DELETE'}); loadTemplates(); }
 async function loadFeedback() {
