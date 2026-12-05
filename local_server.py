@@ -256,6 +256,7 @@ def _execute_workbook_headless(
         raise
 
     json_target = output_dir / f'{basename}.json'
+    tmp_json = output_dir / f'{basename}.tmp-{secrets.token_hex(3)}.json'
     try:
         out_sha = excel_app.file_hash(final_xlsx)
         report = dict(
@@ -271,12 +272,14 @@ def _execute_workbook_headless(
             output=str(final_xlsx),
             output_sha256=out_sha,
         )
-        json_target.write_text(
+        tmp_json.write_text(
             json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8',
         )
+        os.replace(tmp_json, json_target)
     except BaseException:
-        final_xlsx.unlink(missing_ok=True)
+        tmp_json.unlink(missing_ok=True)
         json_target.unlink(missing_ok=True)
+        final_xlsx.unlink(missing_ok=True)
         raise
     return report
 
@@ -1101,6 +1104,40 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                 }
                 for r in rows
             ]
+        }
+
+    @api.get('/api/files/{file_id}/sample')
+    def get_file_sample(
+        file_id: int,
+        sheet: str = '',
+        header_row: int = 0,
+        limit: int = 10,
+        user: dict = Depends(require_user),
+    ):
+        conn = db_conn()
+        try:
+            row = _owned_file(conn, file_id, user['id'])
+        finally:
+            conn.close()
+        hrow = int(header_row) if int(header_row or 0) >= 1 else int(row['header_row'] or 1)
+        clamped_limit = max(1, min(int(limit or 10), 50))
+        try:
+            snap = _inspect_uploaded(Path(row['stored_path']), sheet, hrow)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f'Không đọc được mẫu bảng: {exc}')
+        sample_rows = [
+            ['' if c is None else (c if isinstance(c, (int, float, bool, str)) else str(c)) for c in r]
+            for r in snap.get('data', [])[:clamped_limit]
+        ]
+        return {
+            'id': row['id'],
+            'orig_name': row['orig_name'],
+            'sheet': snap.get('sheet', ''),
+            'sheets': list(snap.get('sheets', [])),
+            'header_row': int(snap.get('header_row', hrow) or hrow),
+            'row_count': len(snap.get('data', [])),
+            'headers': list(snap.get('headers', [])),
+            'sample_rows': sample_rows,
         }
 
     @api.delete('/api/files/{file_id}')

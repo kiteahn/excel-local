@@ -69,14 +69,16 @@
       </div>
       <div class="row" style="margin-top:10px;">
         <div class="col"><label>File nguồn</label><select id="srcSelect" onchange="syncFileMeta()"></select></div>
-        <div style="width:150px;"><label>Sheet nguồn</label><select id="srcSheet"></select></div>
-        <div style="width:110px;"><label>Dòng tiêu đề</label><input id="srcHeader" type="number" min="1" value="1" /></div>
+        <div style="width:150px;"><label>Sheet nguồn</label><select id="srcSheet" onchange="onSheetOrHeaderChange('src')"></select></div>
+        <div style="width:110px;"><label>Dòng tiêu đề</label><input id="srcHeader" type="number" min="1" value="1" onchange="onSheetOrHeaderChange('src')" /></div>
+        <div><button type="button" class="sec" onclick="toggleFileSample()">Xem mẫu bảng</button></div>
       </div>
       <div id="srcMeta" class="msg" style="color:#475569;margin-top:4px;"></div>
+      <div id="fileSampleBox" class="hidden" style="margin-top:8px;"></div>
       <div class="row" style="margin-top:8px;">
         <div class="col"><label>File đối chiếu (tuỳ chọn)</label><select id="refSelect" onchange="syncFileMeta()"></select></div>
-        <div style="width:150px;"><label>Sheet đối chiếu</label><select id="refSheet"></select></div>
-        <div style="width:110px;"><label>Dòng tiêu đề</label><input id="refHeader" type="number" min="1" value="1" /></div>
+        <div style="width:150px;"><label>Sheet đối chiếu</label><select id="refSheet" onchange="onSheetOrHeaderChange('ref')"></select></div>
+        <div style="width:110px;"><label>Dòng tiêu đề</label><input id="refHeader" type="number" min="1" value="1" onchange="onSheetOrHeaderChange('ref')" /></div>
       </div>
       <label>Yêu cầu tiếng Việt (tuỳ chọn — bấm "AI đề xuất cục bộ" hoặc chọn trực tiếp bên dưới)</label>
       <textarea id="promptBox" rows="2" placeholder="VD: tổng hợp Điểm theo Lớp / kiểm chứng dữ liệu với file đối chiếu"></textarea>
@@ -141,6 +143,17 @@
           <input id="pbCols" placeholder="Để trống nếu dùng mặc định" oninput="syncPlanFromBuilder();renderColChips()" />
           <div id="pbColChips" class="chips"></div>
         </div>
+        <div class="row" style="margin-top:8px;gap:16px;align-items:center;">
+          <label id="pbLenientWrap" style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;font-weight:500;">
+            <input id="pbLenient" type="checkbox" checked onchange="syncPlanFromBuilder()" style="width:auto;" /> Đọc số linh hoạt VN (8,5 · 500.000 đ)
+          </label>
+          <label id="pbDatesWrap" style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;font-weight:500;">
+            <input id="pbDates" type="checkbox" checked onchange="syncPlanFromBuilder()" style="width:auto;" /> Cho phép khóa ngày tháng
+          </label>
+          <label id="pbCleanOutWrap" style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;font-weight:500;">
+            <input id="pbCleanOut" type="checkbox" checked onchange="syncPlanFromBuilder()" style="width:auto;" /> Bảng kết quả gọn (ẩn cột kỹ thuật)
+          </label>
+        </div>
       </div>
       <div class="row" style="margin-top:10px;">
         <button onclick="proposePlan()">AI đề xuất cục bộ</button>
@@ -167,7 +180,39 @@
         <button onclick="showTab('account', this)">Đổi mật khẩu</button>
         <button id="adminTabBtn" class="hidden" onclick="showTab('admin', this)">Quản trị tài khoản</button>
       </div>
-      <div id="tab-runs"></div>
+      <div id="tab-runs">
+        <div id="runsFilterBar" class="row" style="margin-bottom:8px;align-items:center;">
+          <div style="width:180px;">
+            <select id="runFilterAct" onchange="renderRunsTable()">
+              <option value="">Tất cả thao tác</option>
+              <option value="summary">summary</option>
+              <option value="filter">filter</option>
+              <option value="lookup">lookup</option>
+              <option value="verify">verify</option>
+              <option value="clean">clean</option>
+              <option value="split">split</option>
+              <option value="merge">merge</option>
+              <option value="scan">scan</option>
+              <option value="dedupe">dedupe</option>
+              <option value="dedupe_remove">dedupe_remove</option>
+              <option value="batch_verify">batch_verify</option>
+              <option value="batch_scan">batch_scan</option>
+            </select>
+          </div>
+          <div style="width:160px;">
+            <select id="runFilterStatus" onchange="renderRunsTable()">
+              <option value="">Tất cả trạng thái</option>
+              <option value="completed">completed</option>
+              <option value="running">running</option>
+              <option value="previewed">previewed</option>
+              <option value="failed">failed</option>
+            </select>
+          </div>
+          <div class="col"><input id="runSearch" oninput="renderRunsTable()" placeholder="Lọc theo ID, thao tác, prompt..." /></div>
+          <div><button class="sec" style="padding:7px 12px;font-size:12px;" onclick="loadRuns()">Làm mới</button></div>
+        </div>
+        <div id="runsTableBox"></div>
+      </div>
       <div id="f6bBox" class="hidden" style="margin-top:12px;padding:12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;"></div>
       <div id="tab-files" class="hidden"></div>
       <div id="tab-templates" class="hidden"></div>
@@ -195,7 +240,7 @@
 </div>
 
 <script>
-let hasUsers = true, lastPreview = null, execBusy = false, loadedRuns = [], runsPollTimer = null, wasAnyRunning = false, loadedTemplates = [], loadedFiles = [], activeF6b = null, currentUser = null;
+let hasUsers = true, lastPreview = null, execBusy = false, loadedRuns = [], runsPollTimer = null, wasAnyRunning = false, loadedTemplates = [], loadedFiles = [], activeF6b = null, currentUser = null, activeSrcHeaders = null, activeRefHeaders = null, lastProposed = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(url, opts={}) {
   const { timeoutMs = 30000, ...fetchOpts } = opts;
@@ -321,9 +366,16 @@ function _fillColSelect(selectId, headers, includeBlank, prevVal) {
   }
 }
 function _currentSrcHeaders() {
+  if (Array.isArray(activeSrcHeaders)) return activeSrcHeaders;
   const srcId = Number(document.getElementById('srcSelect').value);
   const src = loadedFiles.find(f => Number(f.id) === srcId);
   return (src && Array.isArray(src.headers)) ? src.headers : [];
+}
+function _currentRefHeaders() {
+  if (Array.isArray(activeRefHeaders)) return activeRefHeaders;
+  const refId = Number(document.getElementById('refSelect').value);
+  const ref = loadedFiles.find(f => Number(f.id) === refId);
+  return (ref && Array.isArray(ref.headers)) ? ref.headers : [];
 }
 function renderColChips() {
   const wrap = document.getElementById('pbColChips');
@@ -354,6 +406,9 @@ function syncBuilderVisibility() {
   show('pbThrWrap', act === 'dedupe');
   show('pbFoldWrap', act === 'dedupe');
   show('pbColsWrap', ['filter', 'verify', 'scan', 'split', 'dedupe', 'summary'].includes(act));
+  show('pbLenientWrap', act === 'summary');
+  show('pbDatesWrap', ['summary', 'lookup', 'verify', 'scan', 'split'].includes(act));
+  show('pbCleanOutWrap', ['summary', 'lookup', 'filter', 'clean'].includes(act));
   const keyLbl = document.getElementById('pbKeyLabel');
   if (keyLbl) {
     const map = { summary:'Cột nhóm', filter:'Cột lọc chính', lookup:'Cột khóa nguồn', verify:'Cột khóa nguồn', clean:'Cột làm sạch', split:'Cột tách file', scan:'Cột khóa kiểm trùng (tuỳ chọn)', dedupe:'Cột chính so sánh' };
@@ -393,14 +448,18 @@ function syncPlanFromBuilder() {
   } else if (act === 'scan' || act === 'split') {
     if (cols) plan.selected_columns = cols;
   }
+  const lenEl = document.getElementById('pbLenient');
+  const dtEl = document.getElementById('pbDates');
+  const coEl = document.getElementById('pbCleanOut');
+  if (lenEl && act === 'summary') plan.lenient_numbers = !!lenEl.checked;
+  if (dtEl && ['summary', 'lookup', 'verify', 'scan', 'split'].includes(act)) plan.allow_dates = !!dtEl.checked;
+  if (coEl && ['summary', 'lookup', 'filter', 'clean'].includes(act)) plan.clean_output = !!coEl.checked;
   document.getElementById('planJson').value = JSON.stringify(plan, null, 2);
 }
 function onBuilderActionChange() {
   syncBuilderVisibility();
-  const srcId = Number(document.getElementById('srcSelect').value);
-  const src = loadedFiles.find(f => Number(f.id) === srcId);
   const act = document.getElementById('pbAction').value;
-  _fillColSelect('pbKey', src ? src.headers : [], act === 'scan', document.getElementById('pbKey').value);
+  _fillColSelect('pbKey', _currentSrcHeaders(), act === 'scan', document.getElementById('pbKey').value);
   syncPlanFromBuilder();
 }
 function syncBuilderFromPlan(plan) {
@@ -410,22 +469,92 @@ function syncBuilderFromPlan(plan) {
     actSel.value = plan.action;
   }
   syncBuilderVisibility();
-  const srcId = Number(document.getElementById('srcSelect').value);
-  const refId = Number(document.getElementById('refSelect').value);
-  const src = loadedFiles.find(f => Number(f.id) === srcId);
-  const ref = loadedFiles.find(f => Number(f.id) === refId);
-  _fillColSelect('pbKey', src ? src.headers : [], plan.action === 'scan', plan.key || '');
-  _fillColSelect('pbValue', src ? src.headers : [], false, plan.value || '');
-  _fillColSelect('pbRefKey', ref ? ref.headers : [], false, plan.ref_key || '');
-  _fillColSelect('pbRefValue', ref ? ref.headers : [], false, plan.ref_value || '');
+  const srcHdrs = _currentSrcHeaders();
+  const refHdrs = _currentRefHeaders();
+  _fillColSelect('pbKey', srcHdrs, plan.action === 'scan', plan.key || '');
+  _fillColSelect('pbValue', srcHdrs, false, plan.value || '');
+  _fillColSelect('pbRefKey', refHdrs, false, plan.ref_key || '');
+  _fillColSelect('pbRefValue', refHdrs, false, plan.ref_value || '');
   if (plan.agg) document.getElementById('pbAgg').value = plan.agg;
   if (plan.action === 'filter') document.getElementById('pbFilterVal').value = plan.value || '*';
   document.getElementById('pbCols').value = plan.selected_columns || '';
   if (typeof plan.threshold === 'number') document.getElementById('pbThreshold').value = plan.threshold;
   if (typeof plan.fold_diacritics === 'boolean') document.getElementById('pbFold').checked = plan.fold_diacritics;
+  if (typeof plan.lenient_numbers === 'boolean' && document.getElementById('pbLenient')) {
+    document.getElementById('pbLenient').checked = plan.lenient_numbers;
+  }
+  if (typeof plan.allow_dates === 'boolean' && document.getElementById('pbDates')) {
+    document.getElementById('pbDates').checked = plan.allow_dates;
+  }
+  if (typeof plan.clean_output === 'boolean' && document.getElementById('pbCleanOut')) {
+    document.getElementById('pbCleanOut').checked = plan.clean_output;
+  }
   renderColChips();
 }
+function renderFileSample(s) {
+  const box = document.getElementById('fileSampleBox');
+  if (!box) return;
+  const cols = Array.isArray(s.headers) ? s.headers : [];
+  const rows = Array.isArray(s.sample_rows) ? s.sample_rows : [];
+  const tbl = cols.length
+    ? `<div style="overflow:auto;max-height:260px;margin-top:6px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;"><table><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr>${rows.map(rw => `<tr>${rw.map(cell => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</table></div>`
+    : '<div class="msg">Không có dữ liệu mẫu.</div>';
+  box.classList.remove('hidden');
+  box.innerHTML = `<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px;"><div class="row" style="justify-content:space-between;align-items:center;"><span style="font-size:13px;"><b>Mẫu bảng:</b> ${esc(s.orig_name)} · sheet <b>${esc(s.sheet)}</b> · dòng tiêu đề ${Number(s.header_row)} · ${Number(s.row_count)} dòng</span><button type="button" class="danger" onclick="document.getElementById('fileSampleBox').classList.add('hidden')">Đóng</button></div>${tbl}</div>`;
+}
+async function toggleFileSample() {
+  const box = document.getElementById('fileSampleBox');
+  if (!box) return;
+  if (!box.classList.contains('hidden')) {
+    box.classList.add('hidden');
+    return;
+  }
+  const srcId = Number(document.getElementById('srcSelect').value);
+  if (!srcId) return;
+  const sheet = document.getElementById('srcSheet').value || '';
+  const hrow = Math.max(1, Number(document.getElementById('srcHeader').value) || 1);
+  try {
+    const s = await api(`/api/files/${srcId}/sample?sheet=${encodeURIComponent(sheet)}&header_row=${hrow}&limit=10`);
+    renderFileSample(s);
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi đọc mẫu bảng: ' + e.message; }
+}
+async function onSheetOrHeaderChange(side) {
+  const isSrc = side === 'src';
+  const fid = Number(document.getElementById(isSrc ? 'srcSelect' : 'refSelect').value);
+  if (!fid) return;
+  const sheet = document.getElementById(isSrc ? 'srcSheet' : 'refSheet').value || '';
+  const hrow = Math.max(1, Number(document.getElementById(isSrc ? 'srcHeader' : 'refHeader').value) || 1);
+  try {
+    const s = await api(`/api/files/${fid}/sample?sheet=${encodeURIComponent(sheet)}&header_row=${hrow}&limit=10`);
+    const hdrs = Array.isArray(s.headers) ? s.headers : [];
+    if (isSrc) {
+      activeSrcHeaders = hdrs;
+      const meta = document.getElementById('srcMeta');
+      if (meta) {
+        meta.textContent = `Cột nguồn (${hdrs.length} · sheet ${s.sheet} · dòng tiêu đề ${Number(s.header_row)}): ${hdrs.join(', ')}`;
+      }
+      const act = document.getElementById('pbAction') ? document.getElementById('pbAction').value : 'summary';
+      _fillColSelect('pbKey', hdrs, act === 'scan', '');
+      const defVal = hdrs.length > 1 ? hdrs[hdrs.length - 1] : (hdrs[0] || '');
+      _fillColSelect('pbValue', hdrs, false, defVal);
+      renderColChips();
+      syncPlanFromBuilder();
+      const box = document.getElementById('fileSampleBox');
+      if (box && !box.classList.contains('hidden')) renderFileSample(s);
+    } else {
+      activeRefHeaders = hdrs;
+      _fillColSelect('pbRefKey', hdrs, false, '');
+      const defRefVal = hdrs.length > 1 ? hdrs[hdrs.length - 1] : (hdrs[0] || '');
+      _fillColSelect('pbRefValue', hdrs, false, defRefVal);
+      syncPlanFromBuilder();
+    }
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi đọc sheet/tiêu đề: ' + e.message; }
+}
 function syncFileMeta() {
+  activeSrcHeaders = null;
+  activeRefHeaders = null;
+  const box = document.getElementById('fileSampleBox');
+  if (box) box.classList.add('hidden');
   const srcId = Number(document.getElementById('srcSelect').value);
   const refId = Number(document.getElementById('refSelect').value);
   const src = loadedFiles.find(f => Number(f.id) === srcId);
@@ -509,8 +638,18 @@ async function proposePlan() {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ source_file_id, ref_file_id: refVal ? Number(refVal) : null, prompt, sheet, header_row, ref_sheet, ref_header_row })
     });
+    const act = res.plan && res.plan.action;
+    if (res.plan && typeof res.plan === 'object') {
+      const lenEl = document.getElementById('pbLenient');
+      const dtEl = document.getElementById('pbDates');
+      const coEl = document.getElementById('pbCleanOut');
+      if (lenEl && act === 'summary' && typeof res.plan.lenient_numbers !== 'boolean') res.plan.lenient_numbers = !!lenEl.checked;
+      if (dtEl && ['summary', 'lookup', 'verify', 'scan', 'split'].includes(act) && typeof res.plan.allow_dates !== 'boolean') res.plan.allow_dates = !!dtEl.checked;
+      if (coEl && ['summary', 'lookup', 'filter', 'clean'].includes(act) && typeof res.plan.clean_output !== 'boolean') res.plan.clean_output = !!coEl.checked;
+    }
     document.getElementById('planJson').value = JSON.stringify(res.plan, null, 2);
     syncBuilderFromPlan(res.plan);
+    lastProposed = { source_file_id, prompt: prompt.trim(), action: String(act || ''), columns: _currentSrcHeaders().slice() };
     const piiNote = (res.prompt_masked && res.prompt_masked !== prompt.trim())
       ? ` · PrivacyGuard đã che PII: "${res.prompt_masked}"` : '';
     document.getElementById('jobMsg').textContent = `Đề xuất (${res.engine}): ${res.plan.action}${piiNote}`;
@@ -533,6 +672,16 @@ async function previewJob() {
     lastPreview = res;
     document.getElementById('tokenBox').textContent = `Run #${res.run_id} · Approval token: ${res.approval_token}`;
     renderPreview(res);
+    if (lastProposed && lastProposed.source_file_id === source_file_id && lastProposed.prompt && lastProposed.action && lastProposed.action !== 'clarify' && plan.action && plan.action !== lastProposed.action) {
+      const fbBody = {
+        kind: 'correction', prompt: lastProposed.prompt,
+        predicted_action: lastProposed.action, corrected_action: String(plan.action),
+        columns: lastProposed.columns || [],
+      };
+      lastProposed = null;
+      await api('/api/feedback', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(fbBody) }).catch(() => {});
+      await loadFeedback().catch(() => {});
+    }
     await loadRuns();
   } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi preview: ' + e.message; }
 }
@@ -663,11 +812,23 @@ async function saveAsTemplate() {
     await loadTemplates();
   } catch (e) { alert(e.message); }
 }
-async function loadRuns() {
-  const res = await api('/api/runs');
-  loadedRuns = res.runs || [];
+function renderRunsTable() {
+  const box = document.getElementById('runsTableBox');
+  if (!box) return;
+  const actF = document.getElementById('runFilterAct') ? document.getElementById('runFilterAct').value : '';
+  const stF = document.getElementById('runFilterStatus') ? document.getElementById('runFilterStatus').value : '';
+  const q = String(document.getElementById('runSearch') ? document.getElementById('runSearch').value : '').trim().toLowerCase();
+  const filtered = loadedRuns.filter(r => {
+    if (actF && r.action !== actF) return false;
+    if (stF && r.status !== stF) return false;
+    if (q) {
+      const hay = `#${r.id} ${r.action || ''} ${r.prompt_masked || ''} ${r.error || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
   const hasRunning = loadedRuns.some(r => r.status === 'running');
-  const rows = loadedRuns.map(r => {
+  const rows = filtered.map(r => {
     const csvActs = ['verify','scan','dedupe','merge','dedupe_remove'];
     const xlsxLink = (r.has_output && csvActs.includes(r.action)) ? ` · <a href="/api/runs/${Number(r.id)}/download?format=xlsx">XLSX</a>` : '';
     const isBatch = r.action === 'batch_verify' || r.action === 'batch_scan';
@@ -680,7 +841,7 @@ async function loadRuns() {
     const dl = r.status === 'running'
       ? '<span style="color:#64748b;">Đang chạy trên server (tự động cập nhật)...</span>'
       : (r.has_output ? `<a href="/api/runs/${Number(r.id)}/download">Tải về</a>${xlsxLink} · <a href="/api/runs/${Number(r.id)}/report.pdf">PDF</a>` : esc(r.error || ''));
-    const detBtn = (isBatch && r.status === 'completed')
+    const detBtn = (r.status === 'completed' || r.status === 'failed')
       ? ` <button class="sec" style="padding:4px 8px;font-size:12px;" onclick="viewRunDetail(${Number(r.id)})">Chi tiết</button>`
       : '';
     const retryBtn = (r.status === 'failed' || r.status === 'previewed')
@@ -697,8 +858,14 @@ async function loadRuns() {
     const del = r.status !== 'running' ? ` <button class="danger" onclick="delRun(${Number(r.id)})">Xóa</button>` : '';
     return `<tr><td>#${Number(r.id)}</td><td>${esc(r.action)}</td><td>${statusLabel}</td><td>${esc(r.prompt_masked)}</td><td>${dl}${detBtn}${retryBtn}${f6b}${del}</td></tr>`;
   }).join('');
-  const bar = `<div class="row" style="margin-bottom:8px;justify-content:space-between;align-items:center;"><div style="font-size:12px;color:#475569;">${hasRunning ? 'Có phiên đang chạy trên server — tự động cập nhật mỗi 2 giây.' : 'Lịch sử phiên chạy (SQLite).'}</div><button class="sec" style="padding:5px 10px;font-size:12px;" onclick="loadRuns()">Làm mới</button></div>`;
-  document.getElementById('tab-runs').innerHTML = `${bar}<table><tr><th>ID</th><th>Thao tác</th><th>Trạng thái</th><th>Prompt (đã che PII)</th><th>Kết quả</th></tr>${rows}</table>`;
+  const info = `<div style="font-size:12px;color:#475569;margin-bottom:6px;">${hasRunning ? 'Có phiên đang chạy trên server — tự động cập nhật mỗi 2 giây.' : `Hiển thị ${filtered.length}/${loadedRuns.length} phiên (SQLite).`}</div>`;
+  box.innerHTML = `${info}<table><tr><th>ID</th><th>Thao tác</th><th>Trạng thái</th><th>Prompt (đã che PII)</th><th>Kết quả</th></tr>${rows}</table>`;
+}
+async function loadRuns() {
+  const res = await api('/api/runs');
+  loadedRuns = res.runs || [];
+  const hasRunning = loadedRuns.some(r => r.status === 'running');
+  renderRunsTable();
   if (runsPollTimer) { clearTimeout(runsPollTimer); runsPollTimer = null; }
   if (hasRunning) {
     runsPollTimer = setTimeout(() => { loadRuns().catch(() => {}); }, 2000);
@@ -737,12 +904,36 @@ async function viewRunDetail(id) {
   const box = document.getElementById('f6bBox');
   try {
     const d = await api('/api/runs/' + Number(id));
+    const act = d.action || (d.plan && d.plan.action) || '';
+    const canReuse = !!(d.plan && d.plan.action && !['merge','dedupe_remove','batch_verify','batch_scan'].includes(act));
+    const reuseBtn = canReuse
+      ? `<button class="sec" style="padding:5px 9px;font-size:12px;" onclick="reuseRunPlan(${Number(id)})">Nạp lại kế hoạch</button> `
+      : '';
+    const statPills = Object.entries(d.stats || {})
+      .map(([k, v]) => `<span class="pill"><b>${esc(k)}</b>: ${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</span>`)
+      .join('');
+    const shaInfo = (d.report && d.report.output_sha256)
+      ? `<div class="msg"><b>SHA-256:</b> <code>${esc(d.report.output_sha256)}</code></div>` : '';
+    const pres = (d.report && d.report.preservation && typeof d.report.preservation === 'object')
+      ? `<div class="msg"><b>Bảo toàn sheet gốc:</b> ${d.report.preservation.unchanged ? 'Nguyên vẹn' : 'Có thay đổi'} (${Number(d.report.preservation.original_sheets || 0)} sheet)</div>` : '';
+    const errInfo = d.error ? `<div class="msg" style="color:#dc2626;"><b>Lỗi:</b> ${esc(d.error)}</div>` : '';
     const items = (d.report && Array.isArray(d.report.results)) ? d.report.results : [];
     const lines = items.map(it => `<tr><td>#${Number(it.index || 0)}</td><td>${esc(it.orig_name)}</td><td>${esc(it.status)}</td><td>${esc(it.error || it.output_file || '')}</td></tr>`).join('');
     box.classList.remove('hidden');
-    box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;"><b>Chi tiết Run #${Number(id)} (${esc(d.action)} · ${esc(d.status)})</b><button class="danger" onclick="document.getElementById('f6bBox').classList.add('hidden')">Đóng</button></div>`
-      + (lines ? `<table style="margin-top:8px;"><tr><th>#</th><th>File</th><th>Trạng thái</th><th>Kết quả / Lỗi</th></tr>${lines}</table>` : `<div class="msg">${esc(d.error || 'Không có chi tiết bổ sung.')}</div>`);
+    box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;"><b>Chi tiết Run #${Number(id)} (${esc(d.action)} · ${esc(d.status)})</b><div>${reuseBtn}<button class="danger" onclick="document.getElementById('f6bBox').classList.add('hidden')">Đóng</button></div></div>`
+      + (statPills ? `<div class="stat-pills" style="margin-top:8px;">${statPills}</div>` : '')
+      + shaInfo + pres + errInfo
+      + (lines ? `<table style="margin-top:8px;"><tr><th>#</th><th>File</th><th>Trạng thái</th><th>Kết quả / Lỗi</th></tr>${lines}</table>` : '');
   } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi xem chi tiết: ' + e.message; }
+}
+async function reuseRunPlan(id) {
+  try {
+    const d = await api('/api/runs/' + Number(id));
+    if (!d.plan) return;
+    document.getElementById('planJson').value = JSON.stringify(d.plan, null, 2);
+    syncBuilderFromPlan(d.plan);
+    document.getElementById('jobMsg').textContent = `Đã nạp lại kế hoạch từ Run #${Number(id)} (${d.action}).`;
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi nạp lại kế hoạch: ' + e.message; }
 }
 async function delRun(id) {
   try {

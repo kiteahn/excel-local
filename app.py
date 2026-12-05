@@ -3612,7 +3612,9 @@ def verify_saved_result(path, specs):
     return checks
 
 
-def semantic_sheets(path):
+def semantic_sheets(path, only_sheets=None):
+    if only_sheets is not None and not only_sheets:
+        return {}
     with zipfile.ZipFile(path) as archive:
         strings = []
         if 'xl/sharedStrings.xml' in archive.namelist():
@@ -3622,6 +3624,9 @@ def semantic_sheets(path):
         rels = {r.get('Id'): r.get('Target') for r in read_xml(archive, 'xl/_rels/workbook.xml.rels')}
         result = {}
         for sheet in book.findall('s:sheets/s:sheet', NS):
+            sname = sheet.get('name')
+            if only_sheets is not None and sname not in only_sheets:
+                continue
             rid = sheet.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id')
             target = rels[rid]
             target = target.lstrip('/') if target.startswith('/') else 'xl/' + target
@@ -3634,7 +3639,7 @@ def semantic_sheets(path):
                     content = xml_value(cell, strings)
                 if content[0] != 'empty':
                     cells[cell.get('r')] = content
-            result[sheet.get('name')] = cells
+            result[sname] = cells
         return result
 
 
@@ -3642,7 +3647,7 @@ def preserve_check(original, result):
     if not zipfile.is_zipfile(original):
         return {'original_sheets': 1, 'unchanged': True, 'changed_sheets': [], 'changed_addresses': [], 'scope': 'Chuyển đổi từ định dạng XLS cũ sang XLSX'}
     before = semantic_sheets(original)
-    after = semantic_sheets(result)
+    after = semantic_sheets(result, only_sheets=set(before))
     changed = []
     addresses = []
     for name, before_cells in before.items():

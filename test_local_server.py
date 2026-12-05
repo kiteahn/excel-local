@@ -2347,6 +2347,122 @@ def run():
            and snap_c3['hash'] != snap_c1['hash']
            and snap_c3['data'][0][1] == '10')
 
+        # 48. S-79: GET /api/files/{id}/sample — multi-sheet header/row sampling + clamp + IDOR
+        smp_p = client.get(f'/api/files/{xlsx_fid}/sample', params={'sheet': 'Phu_luc', 'header_row': 1, 'limit': 10})
+        smp_b = client.get(f'/api/files/{xlsx_fid}/sample', params={'sheet': 'Bang_diem', 'header_row': 1, 'limit': 1})
+        smp_big = client.get(f'/api/files/{xlsx_fid}/sample', params={'sheet': 'Bang_diem', 'limit': 999})
+        smp_idor = anon.get(f'/api/files/{xlsx_fid}/sample', headers=hdr_a)
+        ok('S-79 GET /api/files/{id}/sample returns per-sheet headers/rows, clamps limit, hides paths & enforces IDOR',
+           smp_p.status_code == 200 and smp_p.json()['sheet'] == 'Phu_luc'
+           and smp_p.json()['headers'] == ['Ghi_chu']
+           and smp_b.status_code == 200 and smp_b.json()['sheet'] == 'Bang_diem'
+           and smp_b.json()['headers'] == ['Ma_SV', 'Lop', 'Diem', 'Ghi_chu']
+           and len(smp_b.json()['sample_rows']) == 1
+           and len(smp_big.json()['sample_rows']) <= 50
+           and 'stored_path' not in smp_b.json() and str(data_dir) not in smp_b.text
+           and smp_idor.status_code == 404)
+
+        # 49. S-80: Vietnamese decimal-comma + currency + date keys work E2E with Desktop-parity defaults
+        vn_csv_80 = (
+            '\ufeffNgay;Lop;Hoc_phi;Diem\r\n'
+            '01/09/2026;A1;1.500.000 đ;8,5\r\n'
+            '02/09/2026;A1;2.000.000 đ;9,0\r\n'
+            '02/09/2026;A2;500.000 đ;7,5\r\n'
+        ).encode('utf-8')
+        up_vn_80 = client.post('/api/files/upload', files={'file': ('vn_parity.csv', vn_csv_80, 'text/csv')})
+        assert up_vn_80.status_code == 200, up_vn_80.text
+        pv_vn_80 = client.post('/api/jobs/preview', json={
+            'source_file_id': up_vn_80.json()['id'],
+            'prompt': 'tổng hợp Điểm theo Ngay kiểu VN',
+            'plan': {
+                'action': 'summary', 'key': 'Ngay', 'value': 'Diem', 'agg': 'sum',
+                'lenient_numbers': True, 'allow_dates': True, 'clean_output': True,
+            },
+        })
+        assert pv_vn_80.status_code == 200, pv_vn_80.text
+        ex_vn_80 = client.post('/api/jobs/execute', json={
+            'run_id': pv_vn_80.json()['run_id'], 'approval_token': pv_vn_80.json()['approval_token'],
+        })
+        assert ex_vn_80.status_code == 200, ex_vn_80.text
+        dl_vn_80 = client.get(f"/api/runs/{pv_vn_80.json()['run_id']}/download")
+        wb_vn_80 = openpyxl.load_workbook(io.BytesIO(dl_vn_80.content), data_only=True)
+        res_name_80 = client.get(f"/api/runs/{pv_vn_80.json()['run_id']}").json()['report']['result_sheet']
+        rows_vn_80 = [list(r) for r in wb_vn_80[res_name_80].iter_rows(values_only=True)]
+        ok('S-80 Vietnamese decimal-comma + date keys succeed end-to-end with lenient_numbers/allow_dates/clean_output',
+           str(pv_vn_80.json()['stats']['independent_total']) == '25.0'
+           and dl_vn_80.status_code == 200
+           and any(r[0] == '2026-09-01' and r[1] == 1 and r[2] == 8.5 for r in rows_vn_80[1:])
+           and any(r[0] == '2026-09-02' and r[1] == 2 and r[2] == 16.5 for r in rows_vn_80[1:]))
+
+        # 50. S-81: _execute_workbook_headless atomic .json.tmp publish cleans XLSX+tmp on JSON error & retries cleanly
+        pv_81 = client.post('/api/jobs/preview', json={
+            'source_file_id': xlsx_fid, 'sheet': 'Bang_diem', 'header_row': 1,
+            'prompt': 'kiểm tra ghi nguyên tử báo cáo XLSX',
+            'plan': {'action': 'summary', 'key': 'Lop', 'value': 'Diem', 'agg': 'sum', 'lenient_numbers': True},
+        })
+        assert pv_81.status_code == 200, pv_81.text
+        r81_id, r81_tok = pv_81.json()['run_id'], pv_81.json()['approval_token']
+        before_81 = set(user_out_dir.iterdir())
+        orig_wt_81 = Path.write_text
+        fired_81 = [False]
+
+        def flaky_json_81(self, *a, **kw):
+            if '.tmp-' in self.name and self.suffix == '.json' and not fired_81[0]:
+                fired_81[0] = True
+                raise OSError('simulated headless json write error')
+            return orig_wt_81(self, *a, **kw)
+
+        Path.write_text = flaky_json_81
+        try:
+            fail_81 = client.post('/api/jobs/execute', json={'run_id': r81_id, 'approval_token': r81_tok})
+        finally:
+            Path.write_text = orig_wt_81
+        after_fail_81 = set(user_out_dir.iterdir()) - before_81
+        det_81 = client.get(f'/api/runs/{r81_id}')
+        retry_81 = client.post('/api/jobs/execute', json={'run_id': r81_id, 'approval_token': r81_tok})
+        after_retry_81 = set(user_out_dir.iterdir()) - before_81
+        ok('S-81 headless XLSX JSON write uses atomic temp+replace, cleans XLSX+tmp on failure & retries cleanly',
+           fired_81[0] is True
+           and fail_81.status_code == 400
+           and after_fail_81 == set()
+           and det_81.status_code == 200 and det_81.json()['status'] == 'failed' and det_81.json()['output_name'] == ''
+           and retry_81.status_code == 200 and retry_81.json()['replayed'] is False
+           and sorted(p.suffix for p in after_retry_81) == ['.json', '.xlsx'])
+
+        # 51. S-82: semantic_sheets(only_sheets=...) & preserve_check skip generated sheets yet catch original sheet tampering
+        wb_orig_82 = openpyxl.Workbook()
+        ws_o1 = wb_orig_82.active; ws_o1.title = 'Goc'
+        ws_o1.append(['Ma', 'Val']); ws_o1.append(['A', 10])
+        p_orig_82 = Path(td) / 'orig_82.xlsx'
+        p_ok_82 = Path(td) / 'ok_82.xlsx'
+        p_bad_82 = Path(td) / 'bad_82.xlsx'
+        wb_orig_82.save(p_orig_82)
+        ws_gen = wb_orig_82.create_sheet('Ket_qua_test')
+        ws_gen.append(['X']); ws_gen.append([99])
+        wb_orig_82.save(p_ok_82)
+        wb_orig_82['Goc']['B2'] = 999
+        wb_orig_82.save(p_bad_82)
+        wb_orig_82.close()
+        only_g_82 = excel_app.semantic_sheets(p_ok_82, only_sheets={'Goc'})
+        pres_ok_82 = excel_app.preserve_check(p_orig_82, p_ok_82)
+        pres_bad_82 = excel_app.preserve_check(p_orig_82, p_bad_82)
+        ok('S-82 semantic_sheets(only_sheets) skips generated sheets & preserve_check catches original tampering',
+           list(only_g_82.keys()) == ['Goc']
+           and pres_ok_82['unchanged'] is True
+           and pres_bad_82['unchanged'] is False and 'Goc!B2' in pres_bad_82['changed_addresses'])
+
+        # 52. S-83: Web UI v2.1 exposes VN parity toggles, sample viewer, dynamic sheet sync, Flywheel correction & run filter
+        ui_83 = anon.get('/').text
+        ok('S-83 Web UI v2.1 exposes pbLenient/pbDates/pbCleanOut, toggleFileSample, onSheetOrHeaderChange, reuseRunPlan, runsFilterBar & correction feedback',
+           'id="pbLenient"' in ui_83
+           and 'id="pbDates"' in ui_83
+           and 'id="pbCleanOut"' in ui_83
+           and 'toggleFileSample(' in ui_83
+           and 'onSheetOrHeaderChange(' in ui_83
+           and 'reuseRunPlan(' in ui_83
+           and 'id="runsFilterBar"' in ui_83
+           and "kind: 'correction'" in ui_83)
+
     excel_app.WORK = orig_work
     print(f'\nAll {len(CHECKS)} local-server checks passed.')
 
