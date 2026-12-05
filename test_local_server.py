@@ -1061,6 +1061,25 @@ def run():
         ok('S-58 Web UI v1.6 links PDF report export for completed runs',
            '/report.pdf' in ui_html)
 
+        # 33. Safe apostrophe-free XLSX download (?format=xlsx) for CSV reports (verify/merge)
+        dl_m_xlsx = client.get(f"/api/runs/{pv_mj['run_id']}/download?format=xlsx")
+        assert dl_m_xlsx.status_code == 200 and dl_m_xlsx.content[:2] == b'PK'
+        with zipfile.ZipFile(io.BytesIO(dl_m_xlsx.content), 'r') as z_mx:
+            mx_xml = z_mx.read('xl/worksheets/sheet1.xml').decode('utf-8')
+        wb_mx = openpyxl.load_workbook(io.BytesIO(dl_m_xlsx.content), data_only=True)
+        ws_mx = wb_mx.active
+        ok('S-59 ?format=xlsx exports CSV reports as apostrophe-free inlineStr XLSX (0 <f> tags, real numbers, leading-zero preserved, raw CSV untouched)',
+           '<f>' not in mx_xml
+           and ws_mx['B1'].value == '=Cot_Gia' and ws_mx['B1'].data_type == 's'
+           and ws_mx['B2'].value == '=1+1' and ws_mx['B2'].data_type == 's'
+           and ws_mx['B3'].value == '+CMD|test' and ws_mx['B3'].data_type == 's'
+           and ws_mx['C2'].value == -12.5 and ws_mx['C2'].data_type == 'n'
+           and ws_mx['C5'].value == '007' and ws_mx['C5'].data_type == 's'
+           and m_out_path.read_bytes() == raw_m_before)
+
+        ok('S-60 Web UI v1.7 links ?format=xlsx for CSV-producing runs',
+           '/download?format=xlsx' in ui_html)
+
     excel_app.WORK = orig_work
     print(f'\nAll {len(CHECKS)} local-server checks passed.')
 

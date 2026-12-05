@@ -185,6 +185,10 @@ def run():
             ])
             safe_sp.write_bytes(excel_app.sanitize_split_csv_bytes(sp_buf.getvalue().encode('utf-8-sig')))
 
+            # 5. Apostrophe-free safe XLSX export of verify CSV (?format=xlsx)
+            safe_v_xlsx = base / 'safe_verify.xlsx'
+            safe_v_xlsx.write_bytes(local_server._csv_to_safe_xlsx_bytes(raw_v.read_bytes(), sheet_title='verify'))
+
             spec_path = base / 'probe_spec.json'
             ps_path = base / 'probe.ps1'
             spec_path.write_text(json.dumps({
@@ -195,6 +199,7 @@ def run():
                     {'id': 'clean', 'path': rep_cln['output'], 'sheet': rep_cln['result_sheet'], 'cells': ['C4', 'D2', 'D3', 'D4']},
                     {'id': 'verify_csv', 'path': str(safe_v), 'sheet': '', 'cells': ['B2', 'D2', 'E2', 'D3', 'E3']},
                     {'id': 'split_csv', 'path': str(safe_sp), 'sheet': '', 'cells': ['B1', 'B2', 'B3', 'C2', 'C3']},
+                    {'id': 'verify_xlsx', 'path': str(safe_v_xlsx), 'sheet': 'verify', 'cells': ['B2', 'D2', 'E2', 'D3', 'E3']},
                 ]
             }, ensure_ascii=False), encoding='utf-8')
             ps_path.write_text(_PS_PROBE, encoding='utf-8')
@@ -250,6 +255,16 @@ def run():
                and abs(float(spc['C2']['value']) - (-12.5)) < 1e-6
                and abs(float(spc['C3']['value']) - 8.5) < 1e-6,
                detail=repr(spc))
+
+            vxc = res['verify_xlsx']['cells']
+            print('  [INFO] Real Excel verify_xlsx cells:', vxc)
+            ok('X-06 real Excel opens ?format=xlsx verify report with clean apostrophe-free text (has_formula=False) & real numbers',
+               vxc['B2']['has_formula'] is False and vxc['B2']['value'] == '=KEY' and vxc['B2']['text'] == '=KEY'
+               and vxc['D2']['has_formula'] is False and vxc['D2']['value'] == '=1+1' and vxc['D2']['text'] == '=1+1'
+               and vxc['E2']['has_formula'] is False and vxc['E2']['value'] == '+CMD|test' and vxc['E2']['text'] == '+CMD|test'
+               and vxc['D3']['has_formula'] is False and abs(float(vxc['D3']['value']) - (-12.5)) < 1e-6
+               and vxc['E3']['has_formula'] is False and abs(float(vxc['E3']['value']) - 8.5) < 1e-6,
+               detail=repr(vxc))
     finally:
         excel_app.WORK = orig_work
 

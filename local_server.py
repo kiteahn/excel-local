@@ -208,6 +208,39 @@ def _execute_workbook_headless(
     return report
 
 
+_PLAIN_NUM_RE = re.compile(r'^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$')
+
+
+def _csv_to_safe_xlsx_bytes(raw_csv: bytes, sheet_title: str = 'Bao_cao') -> bytes:
+    """Convert a canonical CSV report to a safe .xlsx workbook where all text
+    cells (including formula-shaped strings like '=1+1', '+CMD|test', '@SUM')
+    are stored explicitly as inlineStr (data_type='s', zero <f> tags, no
+    visible leading apostrophe), while plain numeric values remain real Excel
+    numbers and leading-zero codes stay text. Never modifies the canonical CSV.
+    """
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = re.sub(r'[:\\/?*\[\]]+', '_', sheet_title)[:31] or 'Bao_cao'
+    text = raw_csv.decode('utf-8-sig')
+    for r_idx, row in enumerate(csv.reader(io.StringIO(text, newline='')), 1):
+        for c_idx, val in enumerate(row, 1):
+            if val == '':
+                continue
+            if r_idx > 1 and _PLAIN_NUM_RE.fullmatch(val):
+                num = float(val) if ('.' in val or 'e' in val or 'E' in val) else int(val)
+                ws.cell(r_idx, c_idx, num)
+            else:
+                cell = ws.cell(r_idx, c_idx)
+                cell.value = val
+                cell.data_type = 's'
+    ws.freeze_panes = 'A2'
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
 def _build_run_report_pdf(run_row: sqlite3.Row, report_detail: dict | None, target: Path) -> bytes:
     """Render a clean Unicode Vietnamese PDF report for any completed run
     (XLSX, CSV, split, or batch) headlessly via ReportLab (no Excel COM).
@@ -589,7 +622,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail='File lưu trữ trên đĩa không còn tồn tại.')
         return row
 
-    api = FastAPI(title='Excel Local Lazy — Private Server', version='1.6.0')
+    api = FastAPI(title='Excel Local Lazy — Private Server', version='1.7.0')
     login_fails: dict[tuple[str, str], list[float]] = {}
     login_lock = threading.Lock()
 
@@ -1529,7 +1562,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         }
 
     @api.get('/api/runs/{run_id}/download')
-    def download_run_output(run_id: int, user: dict = Depends(require_user)):
+    def download_run_output(run_id: int, format: str = '', user: dict = Depends(require_user)):
         conn = db_conn()
         try:
             row = conn.execute(
@@ -1568,6 +1601,13 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         if target.suffix.lower() == '.csv' and (
             row['action'] in excel_app._REPORT_CSV_SCHEMAS or row['action'] in ('merge', 'dedupe_remove')
         ):
+            if format.strip().lower() == 'xlsx':
+                safe_xlsx = re.sub(r'["\r\n]', '', target.stem + '.xlsx')
+                return Response(
+                    content=_csv_to_safe_xlsx_bytes(target.read_bytes(), sheet_title=row['action']),
+                    media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    headers={'Content-Disposition': f'attachment; filename="{safe_xlsx}"'},
+                )
             safe_name = re.sub(r'["\r\n]', '', target.name)
             safe_bytes = (
                 excel_app.sanitize_split_csv_bytes(target.read_bytes())
@@ -2081,7 +2121,9 @@ async function saveAsTemplate() {
 async function loadRuns() {
   const res = await api('/api/runs');
   const rows = res.runs.map(r => {
-    const dl = r.has_output ? `<a href="/api/runs/${Number(r.id)}/download">Tải về</a> · <a href="/api/runs/${Number(r.id)}/report.pdf">PDF</a>` : esc(r.error || '');
+    const csvActs = ['verify','scan','dedupe','merge','dedupe_remove'];
+    const xlsxLink = (r.has_output && csvActs.includes(r.action)) ? ` · <a href="/api/runs/${Number(r.id)}/download?format=xlsx">XLSX</a>` : '';
+    const dl = r.has_output ? `<a href="/api/runs/${Number(r.id)}/download">Tải về</a>${xlsxLink} · <a href="/api/runs/${Number(r.id)}/report.pdf">PDF</a>` : esc(r.error || '');
     const f6b = (r.action === 'dedupe' && r.status === 'completed') ? ` <button class="sec" style="padding:4px 8px;font-size:12px;" onclick="openF6b(${Number(r.id)})">Loại trùng (F6b)</button>` : '';
     const del = r.status !== 'running' ? ` <button class="danger" onclick="delRun(${Number(r.id)})">Xóa</button>` : '';
     return `<tr><td>#${Number(r.id)}</td><td>${esc(r.action)}</td><td>${esc(r.status)}</td><td>${esc(r.prompt_masked)}</td><td>${dl}${f6b}${del}</td></tr>`;
