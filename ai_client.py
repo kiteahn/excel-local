@@ -837,7 +837,23 @@ def _summary_plan(p_lower: str, source_columns) -> dict | None:
         return None
     # 3. Summary Heuristics: tổng, cộng, thống kê, bao nhiêu, đếm
     p_no_country = p_lower.replace('cộng hòa', '').replace('cong hoa', '')
-    is_summary = any(w in p_no_country for w in ['tổng', 'cộng', 'tính tổng', 'thống kê', 'bao nhiêu', 'đếm', 'số lượng', 'sum', 'count', 'trung bình', 'trung binh', 'bình quân', 'binh quan', 'average'])
+    explicit_summary = any(w in p_no_country for w in [
+        'tổng', 'cộng', 'tính tổng', 'thống kê', 'bao nhiêu', 'đếm',
+        'sum', 'count', 'trung bình', 'trung binh', 'bình quân', 'binh quan', 'average',
+    ])
+    has_so_luong = 'số lượng' in p_no_country
+    if has_so_luong and not explicit_summary:
+        # Don't let column name "Số lượng" hijack filter prompts (e.g. "Lọc các đơn hàng có Số lượng > 5").
+        has_filter_cue = any(w in p_lower for w in [
+            'lọc', 'filter', 'trích xuất', 'lấy ra', 'lấy riêng', 'tách riêng', 'chỉ lấy',
+        ])
+        has_num_cond = re.search(
+            r'([><!=]=?|\blớn hơn hoặc bằng\b|\bnhỏ hơn hoặc bằng\b|\blớn hơn\b|\bnhỏ hơn\b|\btừ\b|\btrên\b|\bdưới\b)\s*([0-9]+(?:[\.,][0-9]+)?)',
+            p_lower,
+        ) is not None
+        if has_filter_cue or has_num_cond:
+            return None
+    is_summary = explicit_summary or has_so_luong
     if is_summary:
         group_col = None
         val_col = None

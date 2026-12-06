@@ -56,7 +56,7 @@ _ORIG_INSPECT_FILE = excel_app.inspect_file
 _ORIG_LOAD_XLSX_FAST = excel_app.load_xlsx_fast
 _ORIG_LOAD_CSV = excel_app.load_csv
 _SNAP_CACHE_MAX = 16
-_SNAP_CACHE: dict[tuple[str, str, str, int], dict] = {}
+_SNAP_CACHE: dict[tuple[str, str, str, int, bool], dict] = {}
 _SNAP_CACHE_LOCK = threading.Lock()
 
 
@@ -83,11 +83,12 @@ class _BoundedCache:
                 self._data.pop(next(iter(self._data)))
 
 
-def _inspect_uploaded(path: Path, sheet: str = '', header_row: int = 1) -> dict:
+def _inspect_uploaded(path: Path, sheet: str = '', header_row: int = 1, auto_heal: bool = False) -> dict:
     # Headless server reads .xlsx via pure-Python fast loader (no Excel COM spawn),
     # while keeping strict ragged CSV validation on .csv uploads.
     # Reuses cached snapshot only when live on-disk SHA-256 matches and loaders are unpatched.
     p = Path(path)
+    heal = bool(auto_heal) and p.suffix.lower() == '.xlsx'
     use_cache = (
         excel_app.inspect_file is _ORIG_INSPECT_FILE
         and excel_app.load_xlsx_fast is _ORIG_LOAD_XLSX_FAST
@@ -100,7 +101,7 @@ def _inspect_uploaded(path: Path, sheet: str = '', header_row: int = 1) -> dict:
     if use_cache and p.is_file():
         resolved = p.resolve(strict=True)
         if not (resolved.suffix.lower() in ('.xlsx', '.xlsm') and resolved.with_name('~$' + resolved.name).exists()):
-            cache_key = (str(resolved), excel_app.file_hash(resolved), str(sheet or ''), header_row)
+            cache_key = (str(resolved), excel_app.file_hash(resolved), str(sheet or ''), header_row, heal)
             with _SNAP_CACHE_LOCK:
                 cached = _SNAP_CACHE.get(cache_key)
             if cached is not None:
@@ -108,6 +109,7 @@ def _inspect_uploaded(path: Path, sheet: str = '', header_row: int = 1) -> dict:
     snap = excel_app.inspect_file(
         p, sheet, header_row,
         lenient=(p.suffix.lower() == '.xlsx'),
+        auto_heal=heal,
         allow_com=False,
     )
     if cache_key is not None and snap.get('hash') == cache_key[1]:
@@ -536,7 +538,8 @@ _SCHEMA_DDL = (
         headers_json TEXT NOT NULL,
         row_count INTEGER NOT NULL,
         created_at TEXT NOT NULL,
-        header_row INTEGER NOT NULL DEFAULT 1
+        header_row INTEGER NOT NULL DEFAULT 1,
+        auto_heal INTEGER NOT NULL DEFAULT 0
     )
     """,
     """
@@ -612,6 +615,12 @@ def _init_db(db_path: Path) -> None:
             if 'header_row' not in up_cols:
                 try:
                     conn.execute('ALTER TABLE uploaded_files ADD COLUMN header_row INTEGER NOT NULL DEFAULT 1')
+                except sqlite3.OperationalError as exc:
+                    if 'duplicate column name' not in str(exc).lower():
+                        raise
+            if 'auto_heal' not in up_cols:
+                try:
+                    conn.execute('ALTER TABLE uploaded_files ADD COLUMN auto_heal INTEGER NOT NULL DEFAULT 0')
                 except sqlite3.OperationalError as exc:
                     if 'duplicate column name' not in str(exc).lower():
                         raise
@@ -1043,7 +1052,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         return {'ok': True, 'deleted_user_id': target_user_id}
 
     @api.post('/api/files/upload')
-    async def upload_file(file: UploadFile = File(...), user: dict = Depends(require_user)):
+    async def upload_file(file: UploadFile = File(...), auto_heal: bool = False, user: dict = Depends(require_user)):
         orig_name = Path(file.filename or 'upload.csv').name
         ext = Path(orig_name).suffix.lower()
         if ext not in ALLOWED_EXTS:
@@ -1063,10 +1072,15 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                 try:
                     s = _inspect_uploaded(dest)
                 except excel_app.HeaderValidationError:
-                    # Auto-detect real header row on banner .xlsx workbooks; never relax strict CSV validation.
+                    # Auto-detect real header row on banner .xlsx workbooks; only heal merged cells when opted in.
                     if ext != '.xlsx':
                         raise
-                    s = _inspect_uploaded(dest, header_row='auto')
+                    try:
+                        s = _inspect_uploaded(dest, header_row='auto')
+                    except excel_app.HeaderValidationError:
+                        if not auto_heal:
+                            raise
+                        s = _inspect_uploaded(dest, header_row='auto', auto_heal=True)
             except Exception:
                 dest.unlink(missing_ok=True)
                 raise
@@ -1077,18 +1091,19 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f'File không hợp lệ: {exc}')
         detected_header_row = int(snap.get('header_row', 1) or 1)
+        detected_auto_heal = int(bool(snap.get('auto_healed')))
         conn = db_conn()
         try:
             cur = conn.execute(
                 """
-                INSERT INTO uploaded_files (user_id, orig_name, stored_path, sha256, sheets_json, headers_json, row_count, created_at, header_row)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO uploaded_files (user_id, orig_name, stored_path, sha256, sheets_json, headers_json, row_count, created_at, header_row, auto_heal)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     user['id'], orig_name, str(dest), file_sha,
                     json.dumps(snap.get('sheets', []), ensure_ascii=False),
                     json.dumps(snap.get('headers', []), ensure_ascii=False),
-                    len(snap.get('data', [])), _now_iso(), detected_header_row,
+                    len(snap.get('data', [])), _now_iso(), detected_header_row, detected_auto_heal,
                 ),
             )
             file_id = cur.lastrowid
@@ -1099,6 +1114,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             'id': file_id, 'orig_name': orig_name, 'sha256': file_sha,
             'sheets': snap.get('sheets', []), 'headers': snap.get('headers', []),
             'row_count': len(snap.get('data', [])), 'header_row': detected_header_row,
+            'auto_heal': bool(detected_auto_heal),
         }
 
     @api.get('/api/files')
@@ -1106,7 +1122,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         conn = db_conn()
         try:
             rows = conn.execute(
-                'SELECT id, orig_name, sha256, sheets_json, headers_json, row_count, header_row, created_at '
+                'SELECT id, orig_name, sha256, sheets_json, headers_json, row_count, header_row, auto_heal, created_at '
                 'FROM uploaded_files WHERE user_id = ? ORDER BY id DESC',
                 (user['id'],),
             ).fetchall()
@@ -1118,7 +1134,8 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                     'id': r['id'], 'orig_name': r['orig_name'], 'sha256': r['sha256'],
                     'sheets': json.loads(r['sheets_json']),
                     'headers': json.loads(r['headers_json']),
-                    'row_count': r['row_count'], 'header_row': int(r['header_row'] or 1), 'created_at': r['created_at'],
+                    'row_count': r['row_count'], 'header_row': int(r['header_row'] or 1),
+                    'auto_heal': bool(r['auto_heal']), 'created_at': r['created_at'],
                 }
                 for r in rows
             ]
@@ -1140,7 +1157,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         hrow = int(header_row) if int(header_row or 0) >= 1 else int(row['header_row'] or 1)
         clamped_limit = max(1, min(int(limit or 10), 50))
         try:
-            snap = _inspect_uploaded(Path(row['stored_path']), sheet, hrow)
+            snap = _inspect_uploaded(Path(row['stored_path']), sheet, hrow, auto_heal=bool(row['auto_heal']))
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f'Không đọc được mẫu bảng: {exc}')
         sample_rows = [
@@ -1192,8 +1209,8 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         src_hrow = req.header_row if req.header_row is not None else int(src_row['header_row'] or 1)
         ref_hrow = (req.ref_header_row if req.ref_header_row is not None else int(ref_row['header_row'] or 1)) if ref_row else 1
         try:
-            src_snap = _inspect_uploaded(Path(src_row['stored_path']), req.sheet, src_hrow)
-            ref_snap = _inspect_uploaded(Path(ref_row['stored_path']), req.ref_sheet, ref_hrow) if ref_row else None
+            src_snap = _inspect_uploaded(Path(src_row['stored_path']), req.sheet, src_hrow, auto_heal=bool(src_row['auto_heal']))
+            ref_snap = _inspect_uploaded(Path(ref_row['stored_path']), req.ref_sheet, ref_hrow, auto_heal=bool(ref_row['auto_heal'])) if ref_row else None
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f'Không đọc được bảng: {exc}')
 
@@ -1257,8 +1274,8 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         src_hrow = req.header_row if req.header_row is not None else int(src_row['header_row'] or 1)
         ref_hrow = (req.ref_header_row if req.ref_header_row is not None else int(ref_row['header_row'] or 1)) if ref_row else 1
         try:
-            src_snap = _inspect_uploaded(Path(src_row['stored_path']), req.sheet, src_hrow)
-            ref_snap = _inspect_uploaded(Path(ref_row['stored_path']), req.ref_sheet, ref_hrow) if ref_row else None
+            src_snap = _inspect_uploaded(Path(src_row['stored_path']), req.sheet, src_hrow, auto_heal=bool(src_row['auto_heal']))
+            ref_snap = _inspect_uploaded(Path(ref_row['stored_path']), req.ref_sheet, ref_hrow, auto_heal=bool(ref_row['auto_heal'])) if ref_row else None
             preview = excel_app.preview_plan(
                 src_snap, ref_snap, dict(req.plan),
                 output_dir=user_out_dir, _verify_cache=verify_cache,
@@ -1441,7 +1458,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             ref_hash = excel_app.file_hash(Path(ref_row['stored_path'])) if ref_row else ''
             # Validate reference file is readable upfront for batch verify.
             if ref_row:
-                _inspect_uploaded(Path(ref_row['stored_path']), req.ref_sheet, ref_hrow)
+                _inspect_uploaded(Path(ref_row['stored_path']), req.ref_sheet, ref_hrow, auto_heal=bool(ref_row['auto_heal']))
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f'Không đọc được file trong batch: {exc}')
 
@@ -1607,7 +1624,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                 if ref_row:
                     if excel_app.file_hash(Path(ref_row['stored_path'])) != batch_meta.get('ref_hash', ''):
                         raise ValueError('File đối chiếu đã thay đổi sau khi xem trước batch.')
-                    ref_snap = _inspect_uploaded(Path(ref_row['stored_path']), batch_meta.get('ref_sheet', ''), batch_meta.get('ref_header_row', 1))
+                    ref_snap = _inspect_uploaded(Path(ref_row['stored_path']), batch_meta.get('ref_sheet', ''), batch_meta.get('ref_header_row', 1), auto_heal=bool(ref_row['auto_heal']))
                 b_tok = secrets.token_hex(4)
                 b_name = f'{time.strftime("%Y%m%d-%H%M%S")}_batch_{act}_{b_tok}'
                 tmp_dir_b = user_out_dir / f'{b_name}.tmp-{b_tok}'
@@ -1634,7 +1651,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                             continue
                         try:
                             frow_hrow = batch_meta['header_row'] if batch_meta.get('header_row') is not None else int(frow['header_row'] or 1)
-                            snap = _inspect_uploaded(Path(frow['stored_path']), batch_meta.get('sheet', ''), frow_hrow)
+                            snap = _inspect_uploaded(Path(frow['stored_path']), batch_meta.get('sheet', ''), frow_hrow, auto_heal=bool(frow['auto_heal']))
                             sub_plan = dict(batch_meta['plan'], action=act)
                             sub_pv = excel_app.preview_plan(snap, ref_snap, sub_plan, output_dir=tmp_dir_b, _verify_cache=vcache)
                             sub_rep = excel_app.execute(
@@ -1679,8 +1696,8 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                 header_row = meta.pop('header_row', 1)
                 ref_sheet = meta.pop('ref_sheet', '')
                 ref_header_row = meta.pop('ref_header_row', 1)
-                src_snap = _inspect_uploaded(Path(src_row['stored_path']), sheet, header_row)
-                ref_snap = _inspect_uploaded(Path(ref_row['stored_path']), ref_sheet, ref_header_row) if ref_row else None
+                src_snap = _inspect_uploaded(Path(src_row['stored_path']), sheet, header_row, auto_heal=bool(src_row['auto_heal']))
+                ref_snap = _inspect_uploaded(Path(ref_row['stored_path']), ref_sheet, ref_header_row, auto_heal=bool(ref_row['auto_heal'])) if ref_row else None
 
                 def _ensure_claim() -> None:
                     if not _is_claim_active(req.run_id, user['id'], claim_token):

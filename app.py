@@ -3556,16 +3556,19 @@ def xml_value(cell, strings):
     kind = cell.get('t', 'n')
     value = cell.findtext('s:v', default='', namespaces=NS)
     if kind == 's':
-        return ('text', strings[int(value)])
+        txt = strings[int(value)]
+        return ('text', txt) if txt != '' else ('empty', None)
     if kind == 'inlineStr':
         node = cell.find('s:is', NS)
-        # openpyxl writes empty text cells as <c t="inlineStr"/> with no <is>.
-        # Treat those as empty rather than dereferencing None.
-        return ('text', xml_text(node)) if node is not None else ('empty', None)
+        # openpyxl writes empty text cells as <c t="inlineStr"/> with no <is>,
+        # while other writers emit <is><t/></is>; both represent an empty cell.
+        txt = xml_text(node) if node is not None else ''
+        return ('text', txt) if txt != '' else ('empty', None)
     if kind == 'b':
         return ('bool', value == '1')
     if kind == 'str':
-        return ('text', decode_excel_text(value))
+        txt = decode_excel_text(value)
+        return ('text', txt) if txt != '' else ('empty', None)
     if kind in ('n', '') and value:
         return ('number', Decimal(value))
     if not value:

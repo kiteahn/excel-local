@@ -83,3 +83,4 @@ jobs:
         run: |
           set -euo pipefail
           python -X utf8 test_local_server.py
+          python -X utf8 test_real_data_headless.py

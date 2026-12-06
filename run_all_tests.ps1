@@ -152,6 +152,7 @@ $windows = @(
 )
 $server = @(
     @{ Name = 'test_local_server.py'; Args = @() },
+    @{ Name = 'test_real_data_headless.py'; Args = @() },
     @{ Name = 'test_server_ps1.ps1'; Args = @() }
 )
 $excel = @(

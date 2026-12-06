@@ -105,6 +105,9 @@ def targeted_cases():
         ('ghép theo mã số lấy tên sinh viên', ['Mã số', 'Tên'], ['Mã định danh', 'Tên sinh viên']),
         ('tính trung bình điểm theo khoa', ['Khoa', 'Điểm', 'Tên'], []),
         ('lọc học phí khác rỗng', ['Họ tên', 'Học phí'], []),
+        ('Lọc các mặt hàng có Số lượng >= 30', ['Mã hàng', 'Tên hàng', 'Nhóm hàng', 'Số lượng'], []),
+        ('Lọc các đơn hàng có Số lượng > 5', ['Mã đơn', 'Khách hàng', 'Mã hàng', 'Số lượng'], []),
+        ('Số lượng từng loại sản phẩm', ['Loại', 'Tên sản phẩm'], []),
     ]
 
 

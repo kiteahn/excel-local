@@ -616,11 +616,27 @@ fn clean_cname(name: &str) -> String {
 }
 
 fn summary_plan(p_lower: &str, source_columns: &[String]) -> Option<Value> {
+    if contains_any(p_lower, &["dưới trung bình", "trên trung bình", "duoi trung binh", "tren trung binh"])
+        && contains_any(p_lower, &["những", "nào", "xem", "ai ", "liệt kê", "loc"])
+    {
+        return None;
+    }
     let p_no_country = p_lower.replace("cộng hòa", "").replace("cong hoa", "");
-    let is_summary = contains_any(
+    let explicit_summary = contains_any(
         &p_no_country,
-        &["tổng", "cộng", "tính tổng", "thống kê", "bao nhiêu", "đếm", "số lượng", "sum", "count", "trung bình", "trung binh", "bình quân", "binh quan", "average"],
+        &["tổng", "cộng", "tính tổng", "thống kê", "bao nhiêu", "đếm", "sum", "count", "trung bình", "trung binh", "bình quân", "binh quan", "average"],
     );
+    let has_so_luong = p_no_country.contains("số lượng");
+    if has_so_luong && !explicit_summary {
+        let has_filter_cue = contains_any(
+            p_lower,
+            &["lọc", "filter", "trích xuất", "lấy ra", "lấy riêng", "tách riêng", "chỉ lấy"],
+        );
+        if has_filter_cue || find_numeric_condition(p_lower).is_some() {
+            return None;
+        }
+    }
+    let is_summary = explicit_summary || has_so_luong;
     if !is_summary {
         return None;
     }
@@ -703,6 +719,19 @@ fn summary_plan(p_lower: &str, source_columns: &[String]) -> Option<Value> {
         if !truthy(&val_col) {
             val_col = find_synonym_match("tiền", source_columns).or_else(|| find_synonym_match("điểm", source_columns));
         }
+    }
+    if truthy(&group_col) && !truthy(&val_col) && contains_any(&p_no_country, &["đếm", "số lượng", "bao nhiêu", "count"]) {
+        let g = group_col.as_ref().unwrap();
+        return Some(plan_of(vec![
+            ("action", s("summary")),
+            ("key", s(g)),
+            ("value", s("")),
+            ("ref_key", s("")),
+            ("ref_value", s("")),
+            ("agg", s("count")),
+            ("lenient_numbers", Value::Bool(true)),
+            ("message", Value::String(format!("Đếm số dòng theo từng nhóm '{g}'."))),
+        ]));
     }
     if truthy(&group_col) && truthy(&val_col) {
         let (g, v) = (group_col.as_ref().unwrap(), val_col.as_ref().unwrap());

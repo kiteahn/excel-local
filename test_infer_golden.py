@@ -80,6 +80,16 @@ CASES = [
      ("summary", "Lớp", "Điểm TB", "", "")),
     ("Lương trung bình mỗi phòng ban", ["Mã NV", "Họ tên", "Phòng ban", "Lương cơ bản"], (),
      ("summary", "Phòng ban", "Lương cơ bản", "", "")),
+    # Real-data regression pins: filter prompts naming column "Số lượng" (C23, C47)
+    # must stay filters while count-by-"Số lượng" prompts stay summary.
+    ("Lọc các mặt hàng có Số lượng >= 30", ["Mã hàng", "Tên hàng", "Nhóm hàng", "Số lượng"], (),
+     ("filter", "Số lượng", ">= 30", "", None)),
+    ("Lọc các đơn hàng có Số lượng > 5", ["Mã đơn", "Khách hàng", "Mã hàng", "Số lượng"], (),
+     ("filter", "Số lượng", "> 5", "", None)),
+    ("Thống kê số lượng theo nhóm", ["Nhóm", "Loại"], (),
+     ("summary", "Nhóm", "", "", "")),
+    ("Số lượng từng loại sản phẩm", ["Loại", "Tên sản phẩm"], (),
+     ("summary", "Loại", "", "", "")),
 ]
 
 def run():

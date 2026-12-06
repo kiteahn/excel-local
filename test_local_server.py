@@ -2612,9 +2612,45 @@ def run():
            and 'id="mergeChkAll"' in ui_88
            and 'toggleAllFiles(' in ui_88
            and 'id="uploadDropZone"' in ui_88
+           and 'id="uploadAutoHeal"' in ui_88
            and 'exportTemplates(' in ui_88
            and 'importTemplatesFile(' in ui_88
            and 'd.output_preview' in ui_88)
+
+        # 58. S-89: Opt-in auto_heal=true heals merged .xlsx headers cleanly while keeping strict default & strict CSV
+        merged_real = (ROOT / 'examples' / '03_nhan_su_tien_luong_o_gop.xlsx').read_bytes()
+        up_m_default = client.post('/api/files/upload', files={'file': ('03_merged.xlsx', merged_real)})
+        bad_csv_heal = client.post('/api/files/upload?auto_heal=true', files={
+            'file': ('bad_csv_hdr.csv', b'Ma,,Ten\n1,2,3\n', 'text/csv'),
+        })
+        up_m_heal = client.post('/api/files/upload?auto_heal=true', files={'file': ('03_merged.xlsx', merged_real)})
+        assert up_m_heal.status_code == 200, up_m_heal.text
+        mh_j = up_m_heal.json()
+        mh_sample = client.get(f"/api/files/{mh_j['id']}/sample?limit=5")
+        mh_prop = client.post('/api/ai/propose', json={
+            'source_file_id': mh_j['id'], 'prompt': 'Làm sạch khoảng trắng cột Ghi chú hồ sơ',
+        })
+        assert mh_prop.status_code == 200, mh_prop.text
+        mh_pv = client.post('/api/jobs/preview', json={
+            'source_file_id': mh_j['id'], 'plan': mh_prop.json()['plan'],
+            'prompt': 'Làm sạch khoảng trắng cột Ghi chú hồ sơ',
+        })
+        assert mh_pv.status_code == 200, mh_pv.text
+        mh_ex = client.post('/api/jobs/execute', json={
+            'run_id': mh_pv.json()['run_id'], 'approval_token': mh_pv.json()['approval_token'],
+        })
+        assert mh_ex.status_code == 200, mh_ex.text
+        mh_det = client.get(f"/api/runs/{mh_pv.json()['run_id']}").json()
+        ok('S-89 opt-in auto_heal heals real merged-header .xlsx across upload/sample/propose/preview/execute while CSV stays strict',
+           up_m_default.status_code == 400
+           and bad_csv_heal.status_code == 400
+           and mh_j['auto_heal'] is True
+           and 'Họ và tên_phụ' in mh_j['headers']
+           and mh_sample.status_code == 200 and 'Họ và tên_phụ' in mh_sample.json()['headers']
+           and mh_prop.json()['plan']['action'] == 'clean'
+           and mh_ex.json()['stats'].get('changed_cells', 0) > 0
+           and (mh_det.get('report') or {}).get('preservation', {}).get('unchanged') is True
+           and len(mh_det.get('output_preview') or []) >= 2)
 
     excel_app.WORK = orig_work
     print(f'\nAll {len(CHECKS)} local-server checks passed.')
