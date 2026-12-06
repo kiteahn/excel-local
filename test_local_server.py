@@ -1838,7 +1838,8 @@ def run():
            and ws_v71['D3'].value == '=HYPERLINK("http://x","click")' and ws_v71['D3'].data_type == 's'
            and ws_v71['D4'].value == '-1.234,56' and ws_v71['D4'].data_type == 's'
            and ws_v71['E4'].value == -1234.5 and ws_v71['E4'].data_type == 'n'
-           and str(ws_v71['D5'].value).replace('\r\n', '\n') == 'TP.HCM, Q3\nDòng 2')
+           and str(ws_v71['D5'].value).replace('\r\n', '\n') == 'TP.HCM, Q3\nDòng 2',
+           f"headers={up_vn_s.json().get('headers')!r} stats={ex_v71.json().get('stats')!r} rows={v71_csv_rows[1:]!r} D2={(ws_v71['D2'].value, ws_v71['D2'].data_type)!r} D5={ws_v71['D5'].value!r}")
         wb_v71.close()
 
         # 44. S-72: Headless unreadable .xlsx fails fast (HTTP 400) without calling

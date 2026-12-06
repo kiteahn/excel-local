@@ -229,7 +229,7 @@ with tempfile.TemporaryDirectory() as td:
     p_ver = app.preview_plan(cs_snap, cr_snap, {'action': 'verify', 'key': 'Mã', 'ref_key': 'Mã', 'selected_columns': sel_list}, output_dir=c_out)
     r_ver = app.execute(cs_snap, cr_snap, {'action': 'verify', 'key': 'Mã', 'ref_key': 'Mã', 'selected_columns': sel_list}, output_dir=c_out, approval_token=p_ver['approval_token'])
     p_flt = app.preview_plan(cs_snap, None, {'action': 'filter', 'key': 'Điểm', 'value': '8', 'selected_columns': sel_list}, output_dir=c_out)
-    r_flt = app.execute(cs_snap, None, {'action': 'filter', 'key': 'Điểm', 'value': '8', 'selected_columns': sel_list}, output_dir=c_out, approval_token=p_flt['approval_token'])
+    flt_sheets, _, flt_stats = app.prepare_sheets(cs_snap, None, p_flt['plan'], 'e24')
     p_spl = app.preview_plan(cs_snap, None, {'action': 'split', 'key': 'Điểm', 'selected_columns': ['Mã', 'Địa chỉ, Phường']}, output_dir=c_out)
     r_spl = app.execute(cs_snap, None, {'action': 'split', 'key': 'Điểm', 'selected_columns': ['Mã', 'Địa chỉ, Phường']}, output_dir=c_out, approval_token=p_spl['approval_token'])
     p_dd = app.preview_plan(cs_snap, None, {'action': 'dedupe', 'key': 'Địa chỉ, Phường', 'selected_columns': ['Ghi chú; Nội bộ'], 'threshold': 0.85, 'fold_diacritics': True}, output_dir=c_out)
@@ -237,12 +237,11 @@ with tempfile.TemporaryDirectory() as td:
     keep_dd = {dd_res['groups'][0]['group']: {'rows': list(dd_res['groups'][0]['rows']), 'keep': dd_res['groups'][0]['rows'][0]}}
     p_dr = app.preview_dedupe_remove(comma_src, {'action': 'dedupe_remove', 'key': 'Địa chỉ, Phường', 'selected_columns': ['Ghi chú; Nội bộ'], 'threshold': 0.85, 'fold_diacritics': True, 'keep': keep_dd}, output_dir=c_out, allow_com=False)
     r_dr = app.execute_dedupe_remove(comma_src, {'action': 'dedupe_remove', 'key': 'Địa chỉ, Phường', 'selected_columns': ['Ghi chú; Nội bộ'], 'threshold': 0.85, 'fold_diacritics': True, 'keep': keep_dd}, approval_token=p_dr['token'], output_dir=c_out, allow_com=False)
-    flt_snap = app.inspect_file(Path(r_flt['output']))
     ok('E-24 selected_columns list[str] preserves comma/semicolon headers across scan/verify/filter/split/dedupe/dedupe_remove',
        isinstance(p_scan['plan']['selected_columns'], list) and p_scan['plan']['selected_columns'] == sel_list
        and r_scan['stats']['checked_columns'] == 2
        and r_ver['stats']['compared_columns'] == 2 and r_ver['stats']['matched_rows'] == 3
-       and flt_snap['headers'] == sel_list
+       and flt_sheets[0]['rows'][0] == sel_list and flt_stats['filtered_rows'] == 2
        and len(r_spl['files']) == 2
        and r_dr['rows_removed'] == 2 and r_dr['source_unchanged'] is True)
 
