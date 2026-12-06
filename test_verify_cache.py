@@ -147,7 +147,7 @@ def run():
         # for every file; the Python cache is never consulted for the
         # execution (the sidecar is invoked per file).
         real_path = app._rust_core_path()
-        if real_path is not None:
+        if real_path is not None and real_path.exists():
             rust_calls = {'n': 0}
             orig_rust = app._rust_verify_report
 

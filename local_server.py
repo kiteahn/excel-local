@@ -318,15 +318,17 @@ def _csv_to_safe_xlsx_bytes(raw_csv: bytes, sheet_title: str = 'Bao_cao', max_ro
             for val in row:
                 if val == '':
                     out_row.append(None)
-                elif r_idx > 1 and _PLAIN_NUM_RE.fullmatch(val):
-                    num = float(val) if ('.' in val or 'e' in val or 'E' in val) else int(val)
-                    out_row.append(num)
-                elif val.startswith('='):
-                    cell = WriteOnlyCell(ws, val)
-                    cell.data_type = 's'
-                    out_row.append(cell)
                 else:
-                    out_row.append(val)
+                    val = val.replace('\r\n', '\n').replace('\r', '\n')
+                    if r_idx > 1 and _PLAIN_NUM_RE.fullmatch(val):
+                        num = float(val) if ('.' in val or 'e' in val or 'E' in val) else int(val)
+                        out_row.append(num)
+                    elif val.startswith('='):
+                        cell = WriteOnlyCell(ws, val)
+                        cell.data_type = 's'
+                        out_row.append(cell)
+                    else:
+                        out_row.append(val)
             ws.append(out_row)
         buf = io.BytesIO()
         wb.save(buf)
