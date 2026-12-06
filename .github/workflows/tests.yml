@@ -39,6 +39,10 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: Run secret scan
+        shell: bash
+        run: python -X utf8 secret_scan.py --working-tree
+
       - name: Run Windows security checks
         if: runner.os == 'Windows'
         shell: bash

@@ -1,4 +1,4 @@
-# Excel Local Lazy (v2.7)
+# Excel Local Lazy (v3.0)
 
 Ứng dụng Windows xử lý bảng tính cục bộ theo hướng **Web-first Local Product** trên một lõi Python duy nhất ([app.py](app.py)):
 
@@ -148,7 +148,7 @@ Trước khi đóng gói hoặc phát hành bản mới:
 
 `.github/workflows/tests.yml` gồm 2 job chạy trên cả `windows-latest` và `ubuntu-latest` (không dùng Excel, không gọi cloud, không dùng khóa thật):
 
-- **`offline`:** chạy toàn bộ **48 suite offline** từ `tests_offline.txt` (chỉ Python stdlib, gồm `test_merge.py` 38 check, `test_sort_topn_filter.py` 6 check); trên Windows chạy thêm `test_router.py` và `test_security_privacy.py`.
+- **`offline`:** chạy toàn bộ **48 suite offline** từ `tests_offline.txt` (chỉ Python stdlib, gồm `test_merge.py` 38 check, `test_sort_topn_filter.py` 6 check) và `secret_scan.py --working-tree`; trên Windows chạy thêm `test_router.py` và `test_security_privacy.py`.
 - **`local-server`:** cài `fonts-dejavu-core` (trên Ubuntu) + `requirements-server.txt` và chạy `test_local_server.py` (103 check) và `test_real_data_headless.py` (17 check).
 
 Các test cần Excel Desktop/GUI chỉ chạy cục bộ qua `run_all_tests.ps1` trên Windows có Microsoft Excel.
@@ -177,4 +177,4 @@ python -X utf8 app.py --source "examples/ho-so-mau.xlsx" --reference "examples/d
 
 Sau khi kiểm tra JSON, lưu đúng đối tượng `preview.plan` thành `plan.json`. Chạy lại cùng nguồn/sheet/hàng tiêu đề và tùy chọn PDF, dùng `--plan plan.json --approve TOKEN`, với TOKEN là `preview.approval_token` đã xem. Thay đổi bất kỳ thành phần được chấp nhận sẽ bị từ chối và cần xem trước lại. `--ref-header-row` hỗ trợ hàng tiêu đề riêng cho danh mục.
 
-Khởi động nhanh Web Workspace bằng `Mo-Web-App.cmd` (hoặc `powershell -NoProfile -File .\server.ps1 start`), hoặc mở Desktop GUI bằng `start.cmd` / `python app.py` để sử dụng **v2.7**.
+Khởi động nhanh Web Workspace bằng `Mo-Web-App.cmd` (hoặc `powershell -NoProfile -File .\server.ps1 start`), hoặc mở Desktop GUI bằng `start.cmd` / `python app.py` để sử dụng **v3.0**.
