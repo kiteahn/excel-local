@@ -8,6 +8,8 @@ if sys.stderr and hasattr(sys.stderr, 'reconfigure'):
     except Exception: pass
 
 from decimal import Decimal
+import os
+import time
 from unittest.mock import patch
 
 import ai_client
@@ -142,6 +144,8 @@ def run_tests():
     # 18. Stale work directories garbage collection
     fake_stale = app.WORK / 'inspect-stale-test'
     fake_stale.mkdir(parents=True, exist_ok=True)
+    past = time.time() - 5
+    os.utime(fake_stale, (past, past))
     check('Fake stale dir exists before cleanup', fake_stale.exists())
     app.cleanup_stale_work_dirs(max_age_seconds=0)
     check('Fake stale dir cleaned up', not fake_stale.exists())
