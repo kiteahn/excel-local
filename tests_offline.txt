@@ -50,3 +50,4 @@ test_usage_stats.py
 test_avg_summary.py
 test_verify_reconcile.py
 test_sort_topn_filter.py
+test_local_ai_v3.py

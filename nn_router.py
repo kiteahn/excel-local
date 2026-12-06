@@ -16,6 +16,7 @@ Measured on qa/intel_eval.py's 57-case corpus: NN alone 93.0%
 import hashlib
 import json
 import math
+import re
 import unicodedata
 from pathlib import Path
 
@@ -92,15 +93,33 @@ def predict(text):
     return w['actions'][best], exps[best] / total
 
 
+_ABBREV_EXPAND = {
+    'nv': 'nhan vien',
+    'sv': 'sinh vien',
+    'kh': 'khach hang',
+    'sp': 'san pham',
+    'dt': 'doanh thu',
+    'sl': 'so luong',
+    'cn': 'chi nhanh',
+}
+_NAME_PHRASE_RE = re.compile(r'\b(?:ho ten|ten khach hang|ten nhan vien|ten)\b')
+
+
+def _col_match_key(text):
+    """Fold text and normalize separator characters for header matching."""
+    return re.sub(r'[_\-/]+', ' ', fold_text(text)).strip()
+
+
 def mentioned_columns(prompt, columns):
     """Columns whose folded name appears in the folded prompt, in
     mention order, with ORIGINAL names restored. Columns whose
     folded form is ambiguous (two originals fold to one string)
     are excluded — never guessed (CTO condition)."""
-    folded_prompt = fold_text(prompt)
+    folded_prompt = _col_match_key(prompt)
     by_fold = {}
     for col in columns:
-        by_fold.setdefault(fold_text(col), []).append(col)
+        by_fold.setdefault(_col_match_key(col), []).append(col)
+    ambiguous_keys = {k for k, v in by_fold.items() if len(v) > 1}
     hits = []
     matched = set()
     for folded, originals in by_fold.items():
@@ -114,19 +133,42 @@ def mentioned_columns(prompt, columns):
     # unmatched column claims it; otherwise it stays ambiguous.
     tokens = folded_prompt.split()
     claims = {}
+    rev_claims = {}
     for col in columns:
-        if col in matched:
+        if col in matched or _col_match_key(col) in ambiguous_keys:
             continue
-        ctoks = fold_text(col).split()
+        ctoks = _col_match_key(col).split()
         for cut in range(2, len(ctoks) + 1):
             initials = ''.join(t[0] for t in ctoks[-cut:])
             if len(initials) >= 2 and initials in tokens:
                 claims.setdefault(initials, []).append((tokens.index(initials), col))
                 break
+        if len(ctoks) >= 2 and ctoks[-1] in _ABBREV_EXPAND:
+            expanded = ' '.join([*ctoks[:-1], _ABBREV_EXPAND[ctoks[-1]]])
+            if expanded in folded_prompt:
+                rev_claims.setdefault(expanded, []).append((folded_prompt.find(expanded), -len(expanded), col))
     for initials, claimants in claims.items():
         if len(claimants) == 1:
             pos, col = claimants[0]
-            hits.append((pos, 0, col))
+            if col not in matched:
+                hits.append((pos, 0, col))
+                matched.add(col)
+    for expanded, claimants in rev_claims.items():
+        if len(claimants) == 1:
+            pos, neg_len, col = claimants[0]
+            if col not in matched:
+                hits.append((pos, neg_len, col))
+                matched.add(col)
+    # Unique name-column fallback when prompt refers to 'tên ...' generically.
+    m_name = _NAME_PHRASE_RE.search(folded_prompt)
+    if m_name:
+        name_cands = [
+            col for col in columns
+            if col not in matched and _col_match_key(col) not in ambiguous_keys
+            and 'ten' in _col_match_key(col).split()
+        ]
+        if len(name_cands) == 1 and not any('ten' in _col_match_key(m).split() for m in matched):
+            hits.append((m_name.start(), 0, name_cands[0]))
     hits.sort()
     out = []
     for _, _, col in hits:
@@ -139,9 +181,9 @@ def ambiguous_mentions(prompt, columns):
     """Folded column names that DO appear in the prompt but map to
     more than one original column — the caller must not guess
     between them (CTO condition)."""
-    folded_prompt = fold_text(prompt)
+    folded_prompt = _col_match_key(prompt)
     by_fold = {}
     for col in columns:
-        by_fold.setdefault(fold_text(col), []).append(col)
+        by_fold.setdefault(_col_match_key(col), []).append(col)
     return [f for f, originals in by_fold.items()
             if len(originals) > 1 and f and f in folded_prompt]

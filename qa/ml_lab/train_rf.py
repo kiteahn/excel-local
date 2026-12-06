@@ -41,7 +41,7 @@ def main():
     y = np.array([ACTIONS.index(r['action']) for r in train])
     clf = RandomForestClassifier(n_estimators=100, max_depth=None,
                                  min_samples_leaf=1, max_features=0.05,
-                                 n_jobs=2, random_state=42)
+                                 n_jobs=1, random_state=42)
     clf.fit(X, y)
     trees = []
     for est in clf.estimators_:

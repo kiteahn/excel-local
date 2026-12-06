@@ -1836,12 +1836,13 @@ def infer_smart_plan(prompt: str, source_columns: list[str], reference_columns: 
     implementation below, which remains the reference."""
     plan = infer_smart_plan_pass1(prompt, source_columns, reference_columns)
     if plan is not None:
-        return plan
+        return _enrich_v3_plan(plan, prompt, source_columns, reference_columns, from_pass1=True)
     # Deterministic layers found nothing: the trained NN router gets
     # a gated say (recovery only, never an override).
     plan = _nn_recovery(prompt, source_columns, reference_columns)
-    if plan is None:
-        _record_fallthrough(prompt, source_columns, reference_columns)
+    if plan is not None:
+        return _enrich_v3_plan(plan, prompt, source_columns, reference_columns, from_pass1=False)
+    _record_fallthrough(prompt, source_columns, reference_columns)
     return plan
 
 
@@ -2066,6 +2067,198 @@ def feedback_records_older_than(days: int = _FEEDBACK_RETENTION_DAYS) -> list:
     return old
 
 
+_SORT_LIMIT_CUT_RE = re.compile(
+    r'\b(?:lay\s+top|xem\s+top|top\s+\d+|sap\s+xep|xep\s+(?:giam|tang|tu|theo)|'
+    r'giam\s+dan|tang\s+dan|cao\s+xuong\s+thap|thap\s+len\s+cao|'
+    r'cao\s+nhat|thap\s+nhat|lon\s+nhat|nho\s+nhat|lay\s+\d+\s+dong|\d+\s+dong\s+dau)\b'
+)
+_EXPLICIT_SORT_RE = re.compile(
+    r'\b(?:sap\s+xep|giam\s+dan|tang\s+dan|cao\s+xuong\s+thap|thap\s+len\s+cao|'
+    r'top\s+\d+|lay\s+\d+\s+dong|\d+\s+dong\s+dau|xep\b|\bsort\b)\b'
+)
+_NUMERIC_COL_HINT_RE = re.compile(
+    r'\b(?:luong|doanh\s+thu|diem|gia|thanh\s+tien|so\s+luong|tong\s+mua|ton\s+kho|hoc\s+phi|tien)\b'
+)
+_CAT_FILLER_HEAD = {'la', 'bang', 'o', 'tai', 'thuoc', 'co', 'tai', 'vo'}
+_CAT_FILLER_TAIL = {'nhe', 'nha', 'di', 'dum', 'giup', 'toi', 'minh', 'khong', 'a', 'vay', 'oi', 'voi'}
+
+
+def _mentioned_token_spans(prompt: str, source_columns):
+    """Align nn_router.mentioned_columns to token spans in NFC-normalized prompt."""
+    import nn_router
+    p_nfc = ' '.join(unicodedata.normalize('NFC', (prompt or '').strip()).split())
+    raw_toks = re.findall(r'[><=!]=?|[,;()]|[^\s,;()<>=!]+', p_nfc)
+    # Expand tokens containing header separators (_, -, /) into sub-tokens preserving NFC text.
+    sub_toks: list[tuple[str, str]] = []
+    for tok in raw_toks:
+        parts = [p for p in re.split(r'[_\-/]+', tok) if p] if not re.match(r'^[><=!,;()]+$', tok) else [tok]
+        for part in parts:
+            sub_toks.append((part, nn_router.fold_text(part)))
+
+    mentions = nn_router.mentioned_columns(prompt, source_columns)
+    spans = []
+    used = set()
+    fold_seq = [f for _, f in sub_toks]
+    for col in mentions:
+        ck_toks = nn_router._col_match_key(col).split()
+        cand_seqs = [ck_toks]
+        if len(ck_toks) >= 2 and ck_toks[-1] in nn_router._ABBREV_EXPAND:
+            cand_seqs.append([*ck_toks[:-1], nn_router._ABBREV_EXPAND[ck_toks[-1]]])
+        matched_span = None
+        for seq in cand_seqs:
+            m_len = len(seq)
+            if not m_len:
+                continue
+            for idx in range(len(fold_seq) - m_len + 1):
+                if fold_seq[idx:idx + m_len] == seq and not any(k in used for k in range(idx, idx + m_len)):
+                    matched_span = (idx, idx + m_len, col)
+                    break
+            if matched_span:
+                break
+        if matched_span:
+            for k in range(matched_span[0], matched_span[1]):
+                used.add(k)
+            spans.append(matched_span)
+    spans.sort()
+    return sub_toks, spans
+
+
+def _scale_vn_num(raw_num: str, unit: str | None) -> str:
+    if not unit:
+        return raw_num
+    mult = 1_000_000 if unit == 'trieu' else 1_000
+    val = float(raw_num.replace(',', '.')) * mult
+    return str(int(val)) if val.is_integer() else str(val)
+
+
+def _extract_filter_conditions(prompt: str, source_columns) -> list[tuple[str, str]]:
+    """Extract ordered (column, criterion) pairs for single or compound AND filters."""
+    import nn_router
+    sub_toks, spans = _mentioned_token_spans(prompt, source_columns)
+    if not spans:
+        return []
+    conds: list[tuple[str, str]] = []
+    for idx, (_s, end, col) in enumerate(spans):
+        next_start = spans[idx + 1][0] if idx + 1 < len(spans) else len(sub_toks)
+        seg = sub_toks[end:next_start]
+        if not seg:
+            continue
+        seg_raw = ' '.join(r for r, _ in seg)
+        seg_fold = ' '.join(f for _, f in seg)
+        # Cut segment before conjunctions (, ; va) or trailing sort/top-N clauses.
+        cut_pos = len(seg_fold)
+        m_conj = re.search(r'(?:^|\s)(?:,|;|va|and)(?:\s|$)', seg_fold)
+        if m_conj:
+            cut_pos = min(cut_pos, m_conj.start())
+        m_sort = _SORT_LIMIT_CUT_RE.search(seg_fold)
+        if m_sort:
+            cut_pos = min(cut_pos, m_sort.start())
+        prefix_word_count = len(seg_fold[:cut_pos].split())
+        seg_cut = seg[:prefix_word_count]
+        if not seg_cut:
+            continue
+        clause_raw = unicodedata.normalize('NFC', ' '.join(r for r, _ in seg_cut)).strip()
+        clause_fold = ' '.join(f for _, f in seg_cut).strip()
+        # Strip leading filler words ('la', 'o', 'co', ...).
+        c_tokens_raw = [r for r, _ in seg_cut if r not in (',', ';', '(', ')')]
+        c_tokens_fold = [f for _, f in seg_cut if f not in (',', ';', '(', ')')]
+        while c_tokens_fold and c_tokens_fold[0] in _CAT_FILLER_HEAD:
+            c_tokens_raw.pop(0)
+            c_tokens_fold.pop(0)
+        if not c_tokens_fold:
+            continue
+        cf_joined = ' '.join(c_tokens_fold)
+        m_op = re.match(r'^([><=!]=?)\s*(\d+(?:[.,]\d+)?)\s*(trieu|nghin|ngan)?$', cf_joined)
+        m_ge_word = re.match(r'^(?:tren|lon hon|tu)\s+(\d+(?:[.,]\d+)?)\s*(?:tro len)?\s*(trieu|nghin|ngan)?$', cf_joined)
+        m_le_word = re.match(r'^(?:khong vuot qua|toi da)\s+(\d+(?:[.,]\d+)?)\s*(trieu|nghin|ngan)?$', cf_joined)
+        m_lt_word = re.match(r'^(?:duoi|nho hon|it hon)\s+(\d+(?:[.,]\d+)?)\s*(trieu|nghin|ngan)?$', cf_joined)
+        if m_op:
+            conds.append((col, f"{m_op.group(1)}{_scale_vn_num(m_op.group(2), m_op.group(3))}"))
+        elif m_ge_word:
+            op = '>=' if cf_joined.startswith('tu ') else '>'
+            conds.append((col, f"{op}{_scale_vn_num(m_ge_word.group(1), m_ge_word.group(2))}"))
+        elif m_le_word:
+            conds.append((col, f"<={_scale_vn_num(m_le_word.group(1), m_le_word.group(2))}"))
+        elif m_lt_word:
+            conds.append((col, f"<{_scale_vn_num(m_lt_word.group(1), m_lt_word.group(2))}"))
+        else:
+            while c_tokens_fold and c_tokens_fold[-1] in _CAT_FILLER_TAIL:
+                c_tokens_raw.pop()
+                c_tokens_fold.pop()
+            if not c_tokens_raw:
+                continue
+            val_text = ' '.join(c_tokens_raw).lower().strip()
+            # Reject bare numbers without operator unless column isn't numeric-like, and reject vague words.
+            if val_text in ('nao', 'gi', 'het', 'ca', 'trung binh', 'cac ban', 'nguoi', 'dong'):
+                continue
+            if re.fullmatch(r'\d+(?:[.,]\d+)?', val_text) and _NUMERIC_COL_HINT_RE.search(nn_router._col_match_key(col)):
+                continue
+            conds.append((col, val_text))
+    return conds
+
+
+def _extract_sort_and_limit(prompt: str, source_columns, action: str, plan: dict) -> dict:
+    """Infer optional v2.7/v3.0 sort_by, sort_order, and limit fields without
+    disturbing plain filter/summary prompts."""
+    import nn_router
+    folded = nn_router._col_match_key(prompt)
+    out: dict = {}
+
+    limit = None
+    m_top = re.search(r'\btop\s+(\d+)\b', folded)
+    m_rows = re.search(r'\b(?:lay|xem|chon)?\s*(\d+)\s+(?:dong|hang)\s*(?:dau|cao nhat|thap nhat)?\b', folded)
+    m_ranked_n = re.search(
+        r'\b(\d+)\s+(?:nguoi|ban|don|khach|nhan vien|nv|sv|san pham|sp)\b[^.]{0,35}\b(?:cao nhat|thap nhat|lon nhat|nho nhat|nhieu nhat|it nhat)\b',
+        folded,
+    )
+    for m in (m_top, m_rows, m_ranked_n):
+        if m:
+            n = int(m.group(1))
+            if 1 <= n <= 20000:
+                limit = n
+                break
+
+    desc_cue = bool(re.search(r'\b(?:giam dan|cao xuong thap|lon den nho|cao nhat|lon nhat|nhieu nhat|desc)\b', folded))
+    asc_cue = bool(re.search(r'\b(?:tang dan|thap len cao|nho den lon|thap nhat|nho nhat|it nhat|asc)\b', folded))
+    has_explicit_order = bool(_EXPLICIT_SORT_RE.search(folded) or (action == 'filter' and (desc_cue or asc_cue)))
+
+    if limit is not None:
+        out['limit'] = limit
+    if has_explicit_order or limit is not None:
+        if asc_cue and not desc_cue:
+            out['sort_order'] = 'asc'
+        else:
+            out['sort_order'] = 'desc'
+        if action == 'summary':
+            is_count_cue = plan.get('agg') == 'count' or (
+                not plan.get('value') and re.search(r'\b(?:dem|bao nhieu|so luong)\b', folded)
+            )
+            out['sort_by'] = 'count' if is_count_cue else 'value'
+        elif action == 'filter':
+            mentions = nn_router.mentioned_columns(prompt, source_columns)
+            sort_col = ''
+            m_sort_after = re.search(r'\b(?:sap xep|xep|sort)\s+(?:theo\s+|by\s+)?(.+)$', folded)
+            if m_sort_after:
+                sort_tail = m_sort_after.group(1)
+                for m in mentions:
+                    if nn_router._col_match_key(m) in sort_tail:
+                        sort_col = m
+                        break
+            if not sort_col:
+                for m in mentions:
+                    mk = nn_router._col_match_key(m)
+                    if re.search(rf'\b{re.escape(mk)}\b\s+(?:cao nhat|thap nhat|lon nhat|nho nhat|giam dan|tang dan)\b', folded):
+                        sort_col = m
+                        break
+            if not sort_col:
+                sort_col = next((m for m in mentions if _NUMERIC_COL_HINT_RE.search(nn_router._col_match_key(m))), '')
+            if not sort_col:
+                sort_col = plan.get('key') or (mentions[0] if mentions else '')
+            if sort_col:
+                out['sort_by'] = sort_col
+    return out
+
+
 def _nn_build_plan(action, prompt, source_columns, reference_columns):
     import nn_router
     mentions = nn_router.mentioned_columns(prompt, source_columns)
@@ -2073,11 +2266,10 @@ def _nn_build_plan(action, prompt, source_columns, reference_columns):
         return None  # the prompt names a column that folds ambiguously — never guess
     ref_mentions = nn_router.mentioned_columns(prompt, reference_columns)
     first = mentions[0] if mentions else (source_columns[0] if source_columns else '')
-    second = mentions[1] if len(mentions) > 1 else ''
 
     def paired_ref(src_col):
-        target = nn_router.fold_text(src_col)
-        hits = [rc for rc in reference_columns if nn_router.fold_text(rc) == target]
+        target = nn_router._col_match_key(src_col)
+        hits = [rc for rc in reference_columns if nn_router._col_match_key(rc) == target]
         return hits[0] if len(hits) == 1 else None
 
     if action in ('lookup', 'verify'):
@@ -2088,7 +2280,7 @@ def _nn_build_plan(action, prompt, source_columns, reference_columns):
             return None
 
         def key_like(col):
-            f = nn_router.fold_text(col)
+            f = nn_router._col_match_key(col)
             return any(t in f for t in ('ma', 'id', 'code', 'khoa', 'key'))
 
         key = (next((m for m in mentions if m in common and key_like(m)), None)
@@ -2111,14 +2303,14 @@ def _nn_build_plan(action, prompt, source_columns, reference_columns):
             for m in mentions:
                 if m == key:
                     continue
-                m_words = nn_router.fold_text(m).split()
+                m_words = nn_router._col_match_key(m).split()
                 if not m_words:
                     continue
                 cands = [
                     rc for rc in reference_columns
                     if rc != ref_key and (
-                        nn_router.fold_text(rc).split()[:len(m_words)] == m_words
-                        or set(m_words).issubset(set(nn_router.fold_text(rc).split()))
+                        nn_router._col_match_key(rc).split()[:len(m_words)] == m_words
+                        or set(m_words).issubset(set(nn_router._col_match_key(rc).split()))
                     )
                 ]
                 if len(cands) == 1:
@@ -2132,26 +2324,31 @@ def _nn_build_plan(action, prompt, source_columns, reference_columns):
     if action == 'summary':
         if not first:
             return None
-        # The group-by column is the one named after 'theo'; the
+        # The group-by column is named after 'theo'/'tung'/'moi'; the
         # remaining mentioned column is the aggregated value.
-        folded = nn_router.fold_text(prompt)
-        tail = folded.split(' theo ', 1)[1] if ' theo ' in folded else ''
-        group = next((c for c in mentions if nn_router.fold_text(c) in tail), '')
+        folded = nn_router._col_match_key(prompt)
+        m_grp = re.search(r'\b(?:theo|tung|moi)\s+(.+)$', folded)
+        tail = m_grp.group(1) if m_grp else ''
+        group = next((c for c in mentions if nn_router._col_match_key(c) in tail), '')
         key = group or first
         value = next((m for m in mentions if m != key), '')
         if any(t in folded for t in ('trung binh', 'binh quan')) or re.search(r'\btb\b|\bavg\b', folded):
             agg = 'avg'
         elif any(t in folded for t in ('dem', 'bao nhieu', 'so luong dong')) or re.search(r'\bcount\b', folded):
             agg = 'count'
+        elif any(t in folded for t in ('tong hop', 'tinh tong', 'gom tong', 'tong ')) or re.search(r'\bsum\b', folded):
+            agg = 'sum'
         elif any(t in folded for t in ('cao nhat', 'lon nhat')) or re.search(r'\bmax\b', folded):
             agg = 'max'
         elif any(t in folded for t in ('thap nhat', 'nho nhat')) or re.search(r'\bmin\b', folded):
             agg = 'min'
         else:
             agg = 'sum'
-        return {'action': 'summary', 'key': key, 'value': value, 'ref_key': '',
+        plan = {'action': 'summary', 'key': key, 'value': value, 'ref_key': '',
                 'ref_value': '', 'agg': agg,
                 'message': f"Tổng hợp ({agg}) theo '{key}'" + (f", giá trị '{value}'." if value else '.')}
+        plan.update(_extract_sort_and_limit(prompt, source_columns, 'summary', plan))
+        return plan
     if action == 'clean':
         return {'action': 'clean', 'key': first, 'value': '', 'ref_key': '', 'ref_value': '',
                 'message': f"Làm sạch dữ liệu theo '{first}'." if first else 'Làm sạch dữ liệu.'}
@@ -2161,45 +2358,56 @@ def _nn_build_plan(action, prompt, source_columns, reference_columns):
         quoted = re.search(r'["\u201c]([^"\u201d]{1,60})["\u201d]', prompt)
         if quoted:
             qv = quoted.group(1).strip()
-            return {'action': 'filter', 'key': first, 'value': qv,
+            plan = {'action': 'filter', 'key': first, 'value': qv,
                     'ref_key': '', 'ref_value': '', 'selected_columns': '',
                     'message': f"Lọc dữ liệu theo '{first}' = \"{qv}\"."}
-        folded_f = nn_router.fold_text(prompt)
-        def _scale_num(raw_num: str, unit: str | None) -> str:
-            if not unit:
-                return raw_num
-            mult = 1_000_000 if unit == 'trieu' else 1_000
-            val = float(raw_num.replace(',', '.')) * mult
-            return str(int(val)) if val.is_integer() else str(val)
-        value = '*'
-        m_le = re.search(r'(?:<=|khong vuot qua|toi da)\s*(\d+(?:[.,]\d+)?)\s*(trieu|nghin|ngan)?', folded_f)
-        m_lt = re.search(r'(?:duoi|nho hon|it hon|<)\s*(\d+(?:[.,]\d+)?)\s*(trieu|nghin|ngan)?', folded_f)
-        m_ge = re.search(r'(?:tren|lon hon|>=|>)\s*(\d+(?:[.,]\d+)?)\s*(trieu|nghin|ngan)?', folded_f)
-        if m_le:
-            value = f'<={_scale_num(m_le.group(1), m_le.group(2))}'
-        elif m_lt:
-            value = f'<{_scale_num(m_lt.group(1), m_lt.group(2))}'
-        elif m_ge:
-            value = f'>={_scale_num(m_ge.group(1), m_ge.group(2))}'
-        if not mentions and value == '*':
-            _folded_status = (
-                'khong co mat', 'vang mat', 'chua hoan thanh', 'cho duyet', 'da duyet',
-                'chua thanh toan', 'da thanh toan', 'chua giao', 'dang giao', 'da giao',
-                'da huy', 'nghi phep',
-            )
-            sw_hit = next((sw for sw in _folded_status if sw in folded_f), None)
-            if sw_hit:
-                status_col = next(
-                    (sc for sc in source_columns
-                     if any(k in nn_router.fold_text(sc) for k in ('trang thai', 'tinh trang', 'tinh hinh'))),
-                    None,
+            plan.update(_extract_sort_and_limit(prompt, source_columns, 'filter', plan))
+            return plan
+        conds = _extract_filter_conditions(prompt, source_columns)
+        extra_filters: list[dict[str, str]] = []
+        if conds:
+            first, value = conds[0]
+            if len(conds) > 1:
+                extra_filters = [{'column': c, 'value': v} for c, v in conds[1:]]
+        else:
+            folded_f = nn_router._col_match_key(prompt)
+            value = '*'
+            m_le = re.search(r'(?:<=|khong vuot qua|toi da)\s*(\d+(?:[.,]\d+)?)\s*(trieu|nghin|ngan)?', folded_f)
+            m_lt = re.search(r'(?:duoi|nho hon|it hon|<)\s*(\d+(?:[.,]\d+)?)\s*(trieu|nghin|ngan)?', folded_f)
+            m_ge = re.search(r'(?:tren|lon hon|>=|>)\s*(\d+(?:[.,]\d+)?)\s*(trieu|nghin|ngan)?', folded_f)
+            if m_le:
+                value = f'<={_scale_vn_num(m_le.group(1), m_le.group(2))}'
+            elif m_lt:
+                value = f'<{_scale_vn_num(m_lt.group(1), m_lt.group(2))}'
+            elif m_ge:
+                value = f'>={_scale_vn_num(m_ge.group(1), m_ge.group(2))}'
+            if not mentions and value == '*':
+                _folded_status = (
+                    'khong co mat', 'vang mat', 'chua hoan thanh', 'cho duyet', 'da duyet',
+                    'chua thanh toan', 'da thanh toan', 'chua chi', 'da chi',
+                    'chua giao', 'dang giao', 'da giao', 'da huy', 'nghi phep',
                 )
-                if not status_col:
-                    return None
-                first, value = status_col, sw_hit
-        return {'action': 'filter', 'key': first, 'value': value, 'ref_key': '',
+                sw_hit = next((sw for sw in _folded_status if sw in folded_f), None)
+                if sw_hit:
+                    status_col = next(
+                        (sc for sc in source_columns
+                         if any(k in nn_router._col_match_key(sc) for k in ('trang thai', 'tinh trang', 'tinh hinh'))),
+                        None,
+                    )
+                    if not status_col:
+                        return None
+                    first, value = status_col, sw_hit
+        plan = {'action': 'filter', 'key': first, 'value': value, 'ref_key': '',
                 'ref_value': '', 'selected_columns': '',
                 'message': f"Lọc dữ liệu theo '{first}' ({value})."}
+        if extra_filters:
+            plan['filters'] = extra_filters
+        sort_lim = _extract_sort_and_limit(prompt, source_columns, 'filter', plan)
+        if not conds and value == '*' and sort_lim.get('sort_by'):
+            plan['key'] = sort_lim['sort_by']
+            plan['message'] = f"Lọc và xếp hạng theo '{plan['key']}'."
+        plan.update(sort_lim)
+        return plan
     if action == 'scan':
         checked = [m for m in mentions if m != first]
         return {'action': 'scan', 'key': first, 'value': '', 'ref_key': '', 'ref_value': '',
@@ -2208,16 +2416,108 @@ def _nn_build_plan(action, prompt, source_columns, reference_columns):
     if action == 'split':
         if not mentions:
             return None
-        return {'action': 'split', 'key': mentions[0], 'value': '', 'ref_key': '', 'ref_value': '',
-                'selected_columns': '', 'message': f"Tách file theo '{mentions[0]}'."}
+        folded_s = nn_router._col_match_key(prompt)
+        m_grp = re.search(r'\b(?:theo|tung|moi)\s+(.+)$', folded_s)
+        tail_s = m_grp.group(1) if m_grp else ''
+        s_key = next((c for c in mentions if nn_router._col_match_key(c) in tail_s), mentions[0])
+        return {'action': 'split', 'key': s_key, 'value': '', 'ref_key': '', 'ref_value': '',
+                'selected_columns': '', 'message': f"Tách file theo '{s_key}'."}
     if action == 'dedupe':
         if not first:
             return None
-        extra = [m for m in mentions if m != first]
-        return {'action': 'dedupe', 'key': first, 'value': '', 'ref_key': '', 'ref_value': '',
+        d_key = next(
+            (m for m in mentions if any(tok in nn_router._col_match_key(m).split() for tok in ('ten', 'ho'))),
+            first,
+        )
+        extra = [m for m in mentions if m != d_key]
+        return {'action': 'dedupe', 'key': d_key, 'value': '', 'ref_key': '', 'ref_value': '',
                 'selected_columns': ', '.join(extra), 'threshold': 0.85, 'fold_diacritics': True,
-                'message': f"Tìm các nhóm dòng nghi trùng theo '{first}' (chỉ phân tích, không xóa dòng nào)."}
+                'message': f"Tìm các nhóm dòng nghi trùng theo '{d_key}' (chỉ phân tích, không xóa dòng nào)."}
     return None
+
+
+def _enrich_v3_plan(plan: dict, prompt: str, source_columns, reference_columns, from_pass1: bool = False) -> dict:
+    """Post-Pass-1 & v3.0 F5 enrichment layer (Python-only, preserves Pass-1 Rust parity).
+    Handles Top-N / ranking lookup-hijack guards, compound sort+filter clarify rescues,
+    multi-column AND filter extraction, summary group-by repair, and sort_by/sort_order/limit."""
+    try:
+        import nn_router
+    except Exception:
+        return plan
+    if not isinstance(plan, dict) or not source_columns:
+        return plan
+
+    folded = nn_router._col_match_key(prompt)
+    summary_cue = bool(re.search(r'\b(?:tong hop|tinh tong|gom tong|trung binh|binh quan|dem|thong ke|group by)\b', folded))
+
+    # 1. Guard against Pass-1 'lookup' hijack on Top-N / ranking prompts without explicit lookup words.
+    if from_pass1 and plan.get('action') == 'lookup':
+        top_n_cue = bool(
+            re.search(r'\btop\s+\d+\b', folded)
+            or re.search(r'\b\d+\s+(?:nguoi|dong|ban|don|khach|nv|sp)\b[^.]{0,35}\b(?:cao nhat|thap nhat|lon nhat|nho nhat|dau)\b', folded)
+        )
+        explicit_lookup = bool(re.search(r'\b(?:doi chieu|tra cuu|vlookup|lookup|danh muc|bang phu|tham chieu|file kia|ghep|dien)\b', folded))
+        if top_n_cue and not explicit_lookup:
+            target_action = 'summary' if summary_cue else 'filter'
+            rebuilt = _nn_build_plan(target_action, prompt, source_columns, reference_columns)
+            if rebuilt is not None:
+                plan = rebuilt
+                from_pass1 = False
+
+    # 2. Rescue compound sort+filter or sort+summary requests from old Pass-1 'sort not supported' clarify.
+    if from_pass1 and plan.get('action') == 'clarify' and 'sắp xếp' in (plan.get('message') or '').lower():
+        no_chart_or_oos = not re.search(r'\b(?:bieu do|chart|do thi|gui mail|gui email|xuat pdf|sang pdf|xoa|loai bo)\b', folded)
+        has_actionable = bool(
+            re.search(r'\b(?:loc|filter|tong hop|tinh tong|gom tong|trung binh|binh quan|dem|thong ke|top\s+\d+|lay\s+\d+\s+dong)\b', folded)
+            or re.search(r'\b\d+\s+dong\s+dau\b', folded)
+        )
+        if no_chart_or_oos and has_actionable:
+            target_action = 'summary' if summary_cue else 'filter'
+            rebuilt = _nn_build_plan(target_action, prompt, source_columns, reference_columns)
+            if rebuilt is not None:
+                plan = rebuilt
+                from_pass1 = False
+
+    action = plan.get('action')
+    # 3. Repair Pass-1 summary group-by when 'theo <col>' or 'tung <col>' uniquely points elsewhere.
+    if from_pass1 and action == 'summary':
+        m_grp = re.search(r'\b(?:theo|tung|moi)\s+(.+)$', folded)
+        if m_grp:
+            tail = m_grp.group(1)
+            mentions = nn_router.mentioned_columns(prompt, source_columns)
+            tail_cols = [c for c in mentions if nn_router._col_match_key(c) in tail]
+            cur_key = plan.get('key', '')
+            if len(tail_cols) == 1 and tail_cols[0] != cur_key and nn_router._col_match_key(cur_key) not in tail:
+                plan = dict(plan)
+                plan['key'] = tail_cols[0]
+                if re.search(r'\b(?:dem|bao nhieu)\b', folded) and not _NUMERIC_COL_HINT_RE.search(nn_router._col_match_key(plan.get('value') or '')):
+                    plan['agg'] = 'count'
+                    plan['value'] = ''
+
+    # 4. Upgrade filter plans with multi-column AND conditions when Pass-1 kept only one.
+    if action == 'filter' and not plan.get('filters'):
+        conds = _extract_filter_conditions(prompt, source_columns)
+        distinct_cols = []
+        seen_c = set()
+        for c, v in conds:
+            if c not in seen_c:
+                distinct_cols.append((c, v))
+                seen_c.add(c)
+        if len(distinct_cols) >= 2:
+            plan = dict(plan)
+            plan['key'], plan['value'] = distinct_cols[0]
+            plan['filters'] = [{'column': c, 'value': v} for c, v in distinct_cols[1:]]
+        elif len(distinct_cols) == 1 and distinct_cols[0][0] != plan.get('key') and re.match(r'^[><=]', str(plan.get('value') or '')):
+            plan = dict(plan)
+            plan['key'], plan['value'] = distinct_cols[0]
+
+    # 5. Attach v2.7/v3.0 sort_by / sort_order / limit on filter & summary plans.
+    if plan.get('action') in ('filter', 'summary') and not any(k in plan for k in ('sort_by', 'sort_order', 'limit')):
+        extra = _extract_sort_and_limit(prompt, source_columns, plan['action'], plan)
+        if extra:
+            plan = dict(plan)
+            plan.update(extra)
+    return plan
 
 
 _SCAN_SUBJECT_RE = re.compile(r'\b(?:file|tep|bang|sheet|du lieu)\b')
@@ -2356,7 +2656,9 @@ def _nn_recovery(prompt, source_columns, reference_columns):
                'pham', 'sinh', 'vien', 'nhan', 'phong', 'lop', 'scan', 'check',
                'split', 'merge', 'filter', 'data', 'quality', 'duplicate',
                'don', 'giao', 'mua', 'ban', 'kho', 'ton', 'doanh', 'thu',
-               'xuat', 'nhap', 'no', 'cong'}
+               'xuat', 'nhap', 'no', 'cong', 'top', 'xep', 'sap', 'gom',
+               'nho', 'quet', 'cuu', 'lech', 'nhanh', 'chi', 'cao', 'thap',
+               'dau', 'chuc', 'vu', 'sanh', 'nguoi', 'nv', 'sv', 'kh', 'sp'}
     if not (set(tokens) & _DOMAIN) and not nn_router.mentioned_columns(prompt, source_columns):
         return None
     if 'merge' in folded and 'file' in folded:

@@ -54,6 +54,10 @@ b2 = np.zeros(len(ACTIONS))
 params = [W1, b1, W2, b2]
 m = [np.zeros_like(p) for p in params]
 v = [np.zeros_like(p) for p in params]
+grads = [np.zeros_like(p) for p in params]
+mh = [np.zeros_like(p) for p in params]
+vh = [np.zeros_like(p) for p in params]
+tmp = [np.zeros_like(p) for p in params]
 EPOCHS, BS, LR = 26, 64, 0.02
 for epoch in range(EPOCHS):
     order = rng.permutation(n)
@@ -65,22 +69,32 @@ for epoch in range(EPOCHS):
         G = P.copy()
         G[np.arange(len(batch)), Yb] -= 1
         G /= len(batch)
-        gW2 = H.T @ G
-        gb2 = G.sum(axis=0)
+        np.matmul(H.T, G, out=grads[2])
+        np.sum(G, axis=0, out=grads[3])
         dH = (G @ params[2].T) * (H > 0)
-        gb1 = dH.sum(axis=0)
-        gW1 = np.zeros_like(params[0])
+        np.sum(dH, axis=0, out=grads[1])
+        grads[0].fill(0)
         for i, (idx, val) in enumerate(Xb):
             if idx:
-                np.add.at(gW1, idx, np.outer(val, dH[i]))
-        grads = [gW1, gb1, gW2, gb2]
+                np.add.at(grads[0], idx, np.outer(val, dH[i]))
         t = epoch * (n // BS) + step
+        b1_corr = 1.0 - 0.9 ** t
+        b2_corr = 1.0 - 0.999 ** t
         for j in range(4):
-            m[j] = 0.9 * m[j] + 0.1 * grads[j]
-            v[j] = 0.999 * v[j] + 0.001 * grads[j] ** 2
-            mh = m[j] / (1 - 0.9 ** t)
-            vh = v[j] / (1 - 0.999 ** t)
-            params[j] -= LR * mh / (np.sqrt(vh) + 1e-8)
+            m[j] *= 0.9
+            np.multiply(grads[j], 0.1, out=tmp[j])
+            m[j] += tmp[j]
+            v[j] *= 0.999
+            np.square(grads[j], out=tmp[j])
+            tmp[j] *= 0.001
+            v[j] += tmp[j]
+            np.divide(m[j], b1_corr, out=mh[j])
+            np.divide(v[j], b2_corr, out=vh[j])
+            np.sqrt(vh[j], out=tmp[j])
+            tmp[j] += 1e-8
+            np.divide(mh[j], tmp[j], out=vh[j])
+            vh[j] *= LR
+            params[j] -= vh[j]
     if epoch % 5 == 0 or epoch == EPOCHS - 1:
         print(f'epoch {epoch}: train acc {accuracy(Xtr, Ytr, params):.3f} '
               f'held-out-family acc {accuracy(Xge, Yge, params):.3f}')
