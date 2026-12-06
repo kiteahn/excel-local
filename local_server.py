@@ -41,7 +41,7 @@ USERNAME_RE = re.compile(r'^[a-zA-Z0-9_.-]{3,40}$')
 LOGIN_MAX_FAILS = 5
 LOGIN_WINDOW_SECONDS = 60.0
 HEADLESS_WORKBOOK_ACTIONS = frozenset(('lookup', 'summary', 'clean', 'filter'))
-BATCH_ACTIONS = frozenset(('verify', 'scan'))
+BATCH_ACTIONS = frozenset(('verify', 'scan')) | HEADLESS_WORKBOOK_ACTIONS
 BATCH_MAX_FILES = 50
 BATCH_EXEC_TIMEOUT_SECONDS = 120.0
 _monotonic = time.monotonic
@@ -693,6 +693,8 @@ class ExecuteReq(BaseModel):
 class MergePreviewReq(BaseModel):
     file_ids: list[int]
     prompt: str = ''
+    include_source_col: bool = False
+    sheets: dict[str, str] | None = None
 
 
 class DedupeRemovePreviewReq(BaseModel):
@@ -1065,6 +1067,38 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                 shutil.rmtree(u_dir, ignore_errors=True)
         return {'ok': True, 'deleted_user_id': target_user_id}
 
+    def _register_uploaded_file(user_id: int, orig_name: str, dest: Path, file_sha: str, snap: dict) -> dict:
+        detected_header_row = int(snap.get('header_row', 1) or 1)
+        detected_auto_heal = int(bool(snap.get('auto_healed')))
+        detected_formula_cells = _formula_cells_count(snap)
+        conn = db_conn()
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO uploaded_files (user_id, orig_name, stored_path, sha256, sheets_json, headers_json, row_count, created_at, header_row, auto_heal, formula_cells)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    user_id, orig_name, str(dest), file_sha,
+                    json.dumps(snap.get('sheets', []), ensure_ascii=False),
+                    json.dumps(snap.get('headers', []), ensure_ascii=False),
+                    len(snap.get('data', [])), _now_iso(), detected_header_row, detected_auto_heal, detected_formula_cells,
+                ),
+            )
+            file_id = cur.lastrowid
+            conn.commit()
+        except BaseException:
+            dest.unlink(missing_ok=True)
+            raise
+        finally:
+            conn.close()
+        return {
+            'id': file_id, 'orig_name': orig_name, 'sha256': file_sha,
+            'sheets': snap.get('sheets', []), 'headers': snap.get('headers', []),
+            'row_count': len(snap.get('data', [])), 'header_row': detected_header_row,
+            'auto_heal': bool(detected_auto_heal), 'formula_cells': detected_formula_cells,
+        }
+
     @api.post('/api/files/upload')
     async def upload_file(file: UploadFile = File(...), auto_heal: bool = False, user: dict = Depends(require_user)):
         orig_name = Path(file.filename or 'upload.csv').name
@@ -1104,33 +1138,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             snap, file_sha = await run_in_threadpool(_store_and_inspect)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f'File không hợp lệ: {exc}')
-        detected_header_row = int(snap.get('header_row', 1) or 1)
-        detected_auto_heal = int(bool(snap.get('auto_healed')))
-        detected_formula_cells = _formula_cells_count(snap)
-        conn = db_conn()
-        try:
-            cur = conn.execute(
-                """
-                INSERT INTO uploaded_files (user_id, orig_name, stored_path, sha256, sheets_json, headers_json, row_count, created_at, header_row, auto_heal, formula_cells)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    user['id'], orig_name, str(dest), file_sha,
-                    json.dumps(snap.get('sheets', []), ensure_ascii=False),
-                    json.dumps(snap.get('headers', []), ensure_ascii=False),
-                    len(snap.get('data', [])), _now_iso(), detected_header_row, detected_auto_heal, detected_formula_cells,
-                ),
-            )
-            file_id = cur.lastrowid
-            conn.commit()
-        finally:
-            conn.close()
-        return {
-            'id': file_id, 'orig_name': orig_name, 'sha256': file_sha,
-            'sheets': snap.get('sheets', []), 'headers': snap.get('headers', []),
-            'row_count': len(snap.get('data', [])), 'header_row': detected_header_row,
-            'auto_heal': bool(detected_auto_heal), 'formula_cells': detected_formula_cells,
-        }
+        return _register_uploaded_file(user['id'], orig_name, dest, file_sha, snap)
 
     @api.get('/api/files')
     def list_files(user: dict = Depends(require_user)):
@@ -1403,7 +1411,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
     @api.post('/api/jobs/merge/preview')
     def jobs_merge_preview(req: MergePreviewReq, user: dict = Depends(require_user)):
         if len(req.file_ids) < 2:
-            raise HTTPException(status_code=400, detail='Gộp file (Merge) cần chọn ít nhất 2 file CSV.')
+            raise HTTPException(status_code=400, detail='Gộp file (Merge) cần chọn ít nhất 2 file.')
         if len(req.file_ids) > excel_app.MERGE_MAX_FILES:
             raise HTTPException(status_code=400, detail=f'Tối đa {excel_app.MERGE_MAX_FILES} file trong một lần gộp.')
         conn = db_conn()
@@ -1413,15 +1421,32 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             conn.close()
         user_out_dir = outputs_dir / str(user['id'])
         user_out_dir.mkdir(parents=True, exist_ok=True)
+        sheets_map = req.sheets if isinstance(req.sheets, dict) else {}
+        specs = [
+            {
+                'path': Path(r['stored_path']),
+                'sheet': str(sheets_map.get(str(r['id']), '') or ''),
+                'header_row': int(r['header_row'] or 1),
+                'auto_heal': bool(r['auto_heal']),
+                'source_label': r['orig_name'],
+            }
+            for r in file_rows
+        ]
         try:
-            preview = excel_app.preview_merge([Path(r['stored_path']) for r in file_rows], output_dir=user_out_dir)
+            preview = excel_app.preview_merge(
+                None, output_dir=user_out_dir, allow_xlsx=True, input_specs=specs,
+                include_source_col=bool(req.include_source_col), allow_com=False,
+            )
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
         masked_prompt = ai_client.PrivacyGuard.anonymize_prompt(
-            req.prompt.strip() or f'Gộp {len(file_rows)} file CSV'
+            req.prompt.strip() or f'Gộp {len(file_rows)} file'
         )
-        stored_meta = {'action': 'merge', 'file_ids': list(req.file_ids), 'manifest': preview['manifest']}
+        stored_meta = {
+            'action': 'merge', 'file_ids': list(req.file_ids), 'manifest': preview['manifest'],
+            'include_source_col': bool(req.include_source_col),
+        }
         conn = db_conn()
         try:
             cur = conn.execute(
@@ -1522,17 +1547,18 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
     def jobs_batch_preview(req: BatchPreviewReq, user: dict = Depends(require_user)):
         act = req.action.strip().lower()
         if act not in BATCH_ACTIONS:
-            raise HTTPException(status_code=400, detail='Batch hiện chỉ hỗ trợ verify hoặc scan.')
+            raise HTTPException(status_code=400, detail='Batch hiện chỉ hỗ trợ verify, scan, summary, clean, filter hoặc lookup.')
         if len(req.file_ids) < 2:
             raise HTTPException(status_code=400, detail='Chạy hàng loạt (Batch) cần chọn ít nhất 2 file.')
         if len(req.file_ids) > BATCH_MAX_FILES:
             raise HTTPException(status_code=400, detail=f'Tối đa {BATCH_MAX_FILES} file trong một đợt batch.')
-        if act == 'verify' and not req.ref_file_id:
-            raise HTTPException(status_code=400, detail='Batch verify cần chọn file đối chiếu.')
+        needs_ref = act in ('verify', 'lookup')
+        if needs_ref and not req.ref_file_id:
+            raise HTTPException(status_code=400, detail=f'Batch {act} cần chọn file đối chiếu.')
         conn = db_conn()
         try:
             file_rows = [_owned_file(conn, fid, user['id']) for fid in req.file_ids]
-            ref_row = _owned_file(conn, req.ref_file_id, user['id']) if (act == 'verify' and req.ref_file_id) else None
+            ref_row = _owned_file(conn, req.ref_file_id, user['id']) if (needs_ref and req.ref_file_id) else None
         finally:
             conn.close()
         user_out_dir = outputs_dir / str(user['id'])
@@ -1543,7 +1569,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         try:
             file_hashes = [excel_app.file_hash(Path(r['stored_path'])) for r in file_rows]
             ref_hash = excel_app.file_hash(Path(ref_row['stored_path'])) if ref_row else ''
-            # Validate reference file is readable upfront for batch verify.
+            # Validate reference file is readable upfront for batch verify/lookup.
             if ref_row:
                 _inspect_uploaded(Path(ref_row['stored_path']), req.ref_sheet, ref_hrow, auto_heal=bool(ref_row['auto_heal']))
         except Exception as exc:
@@ -1567,7 +1593,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             'batch_action': act,
             'file_ids': list(req.file_ids),
             'file_hashes': file_hashes,
-            'ref_file_id': req.ref_file_id if act == 'verify' else None,
+            'ref_file_id': req.ref_file_id if needs_ref else None,
             'ref_hash': ref_hash,
             'plan': plan_obj,
             'sheet': req.sheet, 'header_row': req.header_row,
@@ -1586,7 +1612,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                 """,
                 (
                     user['id'], f'batch_{act}', masked_prompt,
-                    req.file_ids[0], req.ref_file_id if act == 'verify' else None,
+                    req.file_ids[0], req.ref_file_id if needs_ref else None,
                     json.dumps(stored_meta, ensure_ascii=False),
                     approval_token, 'previewed',
                     json.dumps(stats, ensure_ascii=False),
@@ -1658,7 +1684,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                         raise HTTPException(status_code=400, detail='Manifest merge không hợp lệ.')
                     for fid in fids:
                         _owned_file(conn, fid, user['id'])
-                elif run_row['action'] in ('batch_verify', 'batch_scan'):
+                elif run_row['action'].startswith('batch_') and run_row['action'][6:] in BATCH_ACTIONS:
                     batch_meta = json.loads(run_row['plan_json'])
                     fids = batch_meta.get('file_ids') or []
                     if len(fids) < 2:
@@ -1696,13 +1722,15 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             if run_row['action'] == 'merge':
                 report = excel_app.execute_merge(
                     merge_meta['manifest'], submitted_token, output_dir=user_out_dir,
+                    include_source_col=bool(merge_meta.get('include_source_col', False)),
+                    allow_com=False,
                 )
             elif run_row['action'] == 'dedupe_remove':
                 meta = json.loads(run_row['plan_json'])
                 report = excel_app.execute_dedupe_remove(
                     Path(src_row['stored_path']), meta, submitted_token, output_dir=user_out_dir, allow_com=False,
                 )
-            elif run_row['action'] in ('batch_verify', 'batch_scan'):
+            elif run_row['action'].startswith('batch_') and run_row['action'][6:] in BATCH_ACTIONS:
                 act = batch_meta['batch_action']
                 for frow, expected_h in zip(batch_file_rows, batch_meta.get('file_hashes', [])):
                     if excel_app.file_hash(Path(frow['stored_path'])) != expected_h:
@@ -1721,12 +1749,16 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                 succeeded = 0
                 failed = 0
                 timed_out = False
+
+                def _check_batch_claim():
+                    if not _is_claim_active(req.run_id, user['id'], claim_token):
+                        raise _StaleClaimError()
+
                 try:
                     tmp_dir_b.mkdir(parents=True, exist_ok=False)
                     batch_started = _monotonic()
                     for idx_b, frow in enumerate(batch_file_rows, 1):
-                        if not _is_claim_active(req.run_id, user['id'], claim_token):
-                            raise _StaleClaimError()
+                        _check_batch_claim()
                         if _monotonic() - batch_started > BATCH_EXEC_TIMEOUT_SECONDS:
                             timed_out = True
                             failed += 1
@@ -1741,11 +1773,18 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                             snap = _inspect_uploaded(Path(frow['stored_path']), batch_meta.get('sheet', ''), frow_hrow, auto_heal=bool(frow['auto_heal']))
                             sub_plan = dict(batch_meta['plan'], action=act)
                             sub_pv = excel_app.preview_plan(snap, ref_snap, sub_plan, output_dir=tmp_dir_b, _verify_cache=vcache)
-                            sub_rep = excel_app.execute(
-                                snap, ref_snap, sub_plan,
-                                output_dir=tmp_dir_b, approval_token=sub_pv['approval_token'],
-                                _usage_batch=True, _verify_cache=vcache,
-                            )
+                            if act in HEADLESS_WORKBOOK_ACTIONS:
+                                sub_rep = _execute_workbook_headless(
+                                    snap, ref_snap, sub_plan,
+                                    output_dir=tmp_dir_b, approval_token=sub_pv['approval_token'],
+                                    check_claim=_check_batch_claim,
+                                )
+                            else:
+                                sub_rep = excel_app.execute(
+                                    snap, ref_snap, sub_plan,
+                                    output_dir=tmp_dir_b, approval_token=sub_pv['approval_token'],
+                                    _usage_batch=True, _verify_cache=vcache,
+                                )
                             succeeded += 1
                             per_file.append({
                                 'index': idx_b, 'file_id': frow['id'], 'orig_name': frow['orig_name'],
@@ -2062,6 +2101,77 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         if row['status'] in ('previewed', 'failed'):
             detail['approval_token'] = row['approval_token']
         return detail
+
+    @api.post('/api/runs/{run_id}/promote-to-file')
+    async def promote_run_output(run_id: int, user: dict = Depends(require_user)):
+        conn = db_conn()
+        try:
+            row = conn.execute(
+                'SELECT action, status, output_path FROM run_history WHERE id = ? AND user_id = ?',
+                (run_id, user['id']),
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row:
+            raise HTTPException(status_code=404, detail='Không tìm thấy phiên chạy thuộc tài khoản hiện tại.')
+        if row['status'] != 'completed' or not row['output_path']:
+            raise HTTPException(status_code=400, detail='Chỉ có thể dùng kết quả của phiên đã hoàn tất.')
+        user_out_root = (outputs_dir / str(user['id'])).resolve()
+        target = Path(row['output_path']).resolve()
+        if user_out_root not in target.parents:
+            raise HTTPException(status_code=403, detail='Đường dẫn không hợp lệ.')
+        if not target.exists():
+            raise HTTPException(status_code=404, detail='File kết quả không còn trên đĩa.')
+        if target.is_dir():
+            raise HTTPException(status_code=400, detail='Kết quả dạng thư mục ZIP không thể đưa trực tiếp làm tệp nguồn.')
+        ext = target.suffix.lower()
+        if ext not in ALLOWED_EXTS:
+            raise HTTPException(status_code=400, detail=f'Định dạng kết quả {ext or "(trống)"} không thể làm tệp nguồn.')
+        size_b = target.stat().st_size
+        if size_b == 0:
+            raise HTTPException(status_code=400, detail='File kết quả đang rỗng.')
+        if size_b > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail='File kết quả vượt quá giới hạn 25 MB.')
+
+        result_sheet = ''
+        if ext == '.xlsx':
+            rep_file = target.with_suffix('.json')
+            if rep_file.is_file():
+                try:
+                    result_sheet = str(json.loads(rep_file.read_text(encoding='utf-8')).get('result_sheet') or '')
+                except Exception:
+                    result_sheet = ''
+        orig_name = target.name
+        safe_stem = re.sub(r'[^A-Za-z0-9_.-]+', '_', target.stem).strip('._') or 'output'
+        user_up_dir = uploads_dir / str(user['id'])
+        user_up_dir.mkdir(parents=True, exist_ok=True)
+        dest = user_up_dir / f'{int(time.time())}_{secrets.token_hex(4)}_{safe_stem}{ext}'
+
+        def _copy_and_inspect() -> tuple[dict, str]:
+            shutil.copy2(target, dest)
+            try:
+                try:
+                    s = _inspect_uploaded(dest, sheet=result_sheet)
+                except excel_app.HeaderValidationError:
+                    if ext != '.xlsx':
+                        raise
+                    try:
+                        s = _inspect_uploaded(dest, sheet=result_sheet, header_row='auto')
+                    except excel_app.HeaderValidationError:
+                        s = _inspect_uploaded(dest, sheet=result_sheet, header_row='auto', auto_heal=True)
+            except Exception:
+                dest.unlink(missing_ok=True)
+                raise
+            return s, excel_app.file_hash(dest)
+
+        try:
+            snap, file_sha = await run_in_threadpool(_copy_and_inspect)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f'Không thể nạp kết quả làm tệp nguồn: {exc}')
+        registered = _register_uploaded_file(user['id'], orig_name, dest, file_sha, snap)
+        registered['promoted_from_run_id'] = run_id
+        registered['default_sheet'] = snap.get('sheet', '')
+        return registered
 
     @api.delete('/api/runs/{run_id}')
     def delete_run(run_id: int, user: dict = Depends(require_user)):

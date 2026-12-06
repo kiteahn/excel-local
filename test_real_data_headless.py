@@ -405,6 +405,20 @@ def run() -> None:
                 conn.close()
             ok('RD-15 SQLite recorded all completed real-data runs cleanly', runs_done >= 60, f'runs_done={runs_done}')
 
+            kho_real = examples_dir / 'real_like' / 'kho_hang.xlsx'
+            raw_kho_real = kho_real.read_bytes()
+            k1 = client.post('/api/files/upload', files={'file': ('kho_t1.xlsx', raw_kho_real, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}).json()['id']
+            k2 = client.post('/api/files/upload', files={'file': ('kho_t2.xlsx', raw_kho_real, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}).json()['id']
+            kpv = client.post('/api/jobs/merge/preview', json={'file_ids': [k1, k2], 'include_source_col': True})
+            kpv_j = kpv.json()
+            kex = client.post('/api/jobs/execute', json={'run_id': kpv_j['run_id'], 'approval_token': kpv_j['approval_token']})
+            kprom = client.post(f"/api/runs/{kpv_j['run_id']}/promote-to-file")
+            ok('RD-17 real-like multi-XLSX kho_hang merge (202 rows + Nguon_tep) & promote to file work end-to-end',
+               kpv.status_code == 200 and kpv_j['stats']['total_rows'] == 202
+               and kpv_j['preview']['schema'][-1] == 'Nguon_tep'
+               and kex.status_code == 200
+               and kprom.status_code == 200 and kprom.json()['row_count'] == 202)
+
         hashes_after = _examples_hashes(examples_dir)
         ok('RD-16 examples/ 21 source files remain 100% byte-identical (SHA-256)',
            hashes_before == hashes_after)

@@ -2527,39 +2527,56 @@ def _merge_columns_checked(snapshot, path):
     return cols
 
 
-def build_merge_manifest(paths):
+def build_merge_manifest(paths, allow_xlsx=False, input_specs=None, allow_com=True):
     """Freeze the ordered input set: canonical path, SHA-256, size,
     row count and trimmed schema per file. Size limits are checked
     from stat BEFORE any file is loaded (CTO condition 5)."""
-    paths = [Path(p) for p in (paths or [])]
-    if len(paths) < 2:
+    specs = [dict(s, path=Path(s['path'])) for s in input_specs] if input_specs is not None else [{'path': Path(p)} for p in (paths or [])]
+    if len(specs) < 2:
         raise ValueError('Merge cần ít nhất 2 file đầu vào.')
-    if len(paths) > MERGE_MAX_FILES:
-        raise ValueError(f'Merge hỗ trợ tối đa {MERGE_MAX_FILES} file (đang có {len(paths)}).')
+    if len(specs) > MERGE_MAX_FILES:
+        raise ValueError(f'Merge hỗ trợ tối đa {MERGE_MAX_FILES} file (đang có {len(specs)}).')
+    allowed = ('.csv', '.xlsx') if allow_xlsx else ('.csv',)
     resolved = []
     total_bytes = 0
-    for p in paths:
-        rp = p.resolve()
+    for spec in specs:
+        rp = spec['path'].resolve()
         if not rp.exists():
             raise ValueError(f'Không tìm thấy file đầu vào: {rp}')
-        if rp.suffix.lower() != '.csv':
-            raise ValueError(f'Merge v1 chỉ nhận file CSV: {rp.name}')
+        if rp.suffix.lower() not in allowed:
+            msg = f'Merge chỉ nhận file CSV hoặc XLSX: {rp.name}' if allow_xlsx else f'Merge v1 chỉ nhận file CSV: {rp.name}'
+            raise ValueError(msg)
         total_bytes += rp.stat().st_size
-        resolved.append(rp)
+        resolved.append((rp, spec))
     if total_bytes > MERGE_MAX_TOTAL_BYTES:
         raise ValueError(f'Tổng dung lượng đầu vào vượt giới hạn {MERGE_MAX_TOTAL_BYTES // (1024 * 1024)} MB.')
     manifest = []
     total_rows = 0
-    for i, rp in enumerate(resolved):
-        snap = inspect_file(rp)
+    for i, (rp, spec) in enumerate(resolved):
+        is_xlsx = rp.suffix.lower() == '.xlsx'
+        snap = inspect_file(
+            rp,
+            sheet=str(spec.get('sheet') or ''),
+            header_row=spec.get('header_row', 1),
+            lenient=is_xlsx,
+            auto_heal=bool(spec.get('auto_heal', False)) if is_xlsx else False,
+            allow_com=allow_com,
+        )
         cols = _merge_columns_checked(snap, rp)
         total_rows += len(snap['data'])
         if total_rows > MERGE_MAX_TOTAL_ROWS:
             raise ValueError(f'Tổng số dòng đầu vào vượt giới hạn {MERGE_MAX_TOTAL_ROWS} dòng.')
-        manifest.append({'source_id': i + 1, 'path': str(rp), 'sha256': file_hash(rp),
-                         'size': rp.stat().st_size, 'row_count': len(snap['data']),
-                         'columns': cols, 'sheet': snap.get('sheet'),
-                         'header_row': snap.get('header_row', 1)})
+        entry = {
+            'source_id': i + 1, 'path': str(rp), 'sha256': file_hash(rp),
+            'size': rp.stat().st_size, 'row_count': len(snap['data']),
+            'columns': cols, 'sheet': snap.get('sheet'),
+            'header_row': snap.get('header_row', 1),
+        }
+        if is_xlsx and spec.get('auto_heal'):
+            entry['auto_heal'] = True
+        if spec.get('source_label'):
+            entry['source_label'] = str(spec['source_label'])
+        manifest.append(entry)
     return manifest
 
 
@@ -2586,38 +2603,55 @@ def _merge_duplicate_warnings(manifest):
     return warnings
 
 
-def _merge_token(manifest, schema, output_dir):
+def _merge_token(manifest, schema, output_dir, include_source_col=False):
     payload = {'kind': 'merge', 'version': 1, 'policy': 'append-v1',
                'manifest': manifest, 'schema': schema,
                'output_dir': str(Path(output_dir).resolve())}
+    if include_source_col:
+        payload['include_source_col'] = True
     canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
 
 
-def preview_merge(paths, output_dir=None):
+def preview_merge(paths, output_dir=None, allow_xlsx=False, input_specs=None, include_source_col=False, allow_com=True):
     """Validate the whole set, check schema equality, and issue the
     approval token. Schema rule (CTO condition 1): every file's
     trimmed headers must equal the first file's, case-sensitively."""
-    manifest = build_merge_manifest(paths)
+    manifest = build_merge_manifest(paths, allow_xlsx=allow_xlsx, input_specs=input_specs, allow_com=allow_com)
     schema = manifest[0]['columns']
     for entry in manifest[1:]:
         if entry['columns'] != schema:
             raise ValueError(f"Schema của file {Path(entry['path']).name} không khớp file đầu tiên "
                              f"({schema} ≠ {entry['columns']}) — merge bị từ chối.")
+    if include_source_col and 'Nguon_tep' in schema:
+        raise ValueError("File đầu vào đã có cột 'Nguon_tep' — hãy bỏ chọn thêm cột nguồn hoặc đổi tên cột.")
+    out_schema = [*schema, 'Nguon_tep'] if include_source_col else schema
     output_dir = Path(output_dir).resolve() if output_dir else (WORK / 'outputs')
-    tok = _merge_token(manifest, schema, output_dir)
+    tok = _merge_token(manifest, schema, output_dir, include_source_col=include_source_col)
     _ISSUED_MERGES[tok] = True
     while len(_ISSUED_MERGES) > 128:
         _ISSUED_MERGES.pop(next(iter(_ISSUED_MERGES)))
-    first = inspect_file(manifest[0]['path'])
-    return {'action': 'merge', 'manifest': manifest, 'schema': schema,
+    m0 = manifest[0]
+    p0 = Path(m0['path'])
+    first = inspect_file(
+        p0,
+        sheet=str(m0.get('sheet') or ''),
+        header_row=m0.get('header_row', 1),
+        lenient=(p0.suffix.lower() == '.xlsx'),
+        auto_heal=bool(m0.get('auto_heal', False)),
+        allow_com=allow_com,
+    )
+    first_label = str(m0.get('source_label') or p0.name)
+    sample_rows = [([*r, first_label] if include_source_col else r) for r in first['data'][:5]]
+    return {'action': 'merge', 'manifest': manifest, 'schema': out_schema,
+            'include_source_col': bool(include_source_col),
             'approval_token': tok,
             'stats': {'files': len(manifest), 'total_rows': sum(e['row_count'] for e in manifest)},
             'warnings': _merge_duplicate_warnings(manifest),
-            'sample_rows': first['data'][:5]}
+            'sample_rows': sample_rows}
 
 
-def execute_merge(manifest, approval_token, output_dir=None):
+def execute_merge(manifest, approval_token, output_dir=None, include_source_col=False, allow_com=True):
     """Run a previewed merge. Any input whose hash no longer matches
     the manifest — before OR after its snapshot is loaded — aborts
     the whole transaction; execution reads only from the verified
@@ -2629,8 +2663,11 @@ def execute_merge(manifest, approval_token, output_dir=None):
     for entry in manifest[1:]:
         if entry['columns'] != schema:
             raise ValueError(f"Schema của file {Path(entry['path']).name} không khớp — merge bị từ chối.")
+    if include_source_col and 'Nguon_tep' in schema:
+        raise ValueError("File đầu vào đã có cột 'Nguon_tep' — không thể thêm cột nguồn.")
+    out_schema = [*schema, 'Nguon_tep'] if include_source_col else schema
     output_dir = Path(output_dir).resolve() if output_dir else (WORK / 'outputs')
-    expected = _merge_token(manifest, schema, output_dir)
+    expected = _merge_token(manifest, schema, output_dir, include_source_col=include_source_col)
     import hmac as _hmac
     if not _hmac.compare_digest(expected, str(approval_token or '')):
         raise ValueError('Approval token không khớp với bản xem trước merge '
@@ -2641,12 +2678,20 @@ def execute_merge(manifest, approval_token, output_dir=None):
         p = Path(entry['path'])
         if file_hash(p) != entry['sha256']:
             raise ValueError(f'File nguồn đã thay đổi sau khi xem trước: {p.name} — merge bị hủy.')
-        snap = inspect_file(p)
+        is_xlsx = p.suffix.lower() == '.xlsx'
+        snap = inspect_file(
+            p,
+            sheet=str(entry.get('sheet') or ''),
+            header_row=entry.get('header_row', 1),
+            lenient=is_xlsx,
+            auto_heal=bool(entry.get('auto_heal', False)) if is_xlsx else False,
+            allow_com=allow_com,
+        )
         if file_hash(p) != entry['sha256']:
             raise ValueError(f'File nguồn thay đổi trong lúc đọc: {p.name} — merge bị hủy.')
         if len(snap['data']) != entry['row_count']:
             raise ValueError(f'Số dòng của {p.name} không khớp manifest — merge bị hủy.')
-        snapshots.append(snap)
+        snapshots.append((snap, str(entry.get('source_label') or p.name)))
         total_rows += len(snap['data'])
     output_dir.mkdir(parents=True, exist_ok=True)
     token8 = expected[:8]
@@ -2661,10 +2706,13 @@ def execute_merge(manifest, approval_token, output_dir=None):
     try:
         with open(tmp, 'w', encoding='utf-8-sig', newline='') as handle:
             writer = csv.writer(handle)
-            writer.writerow(schema)
-            for snap in snapshots:
+            writer.writerow(out_schema)
+            for snap, src_label in snapshots:
                 for row in snap['data']:
-                    writer.writerow(['' if v is None else v for v in row])
+                    out_row = ['' if v is None else v for v in row]
+                    if include_source_col:
+                        out_row.append(src_label)
+                    writer.writerow(out_row)
             handle.flush()
             os.fsync(handle.fileno())
         # Verify by STREAMING, not load_csv: the merged output may
@@ -2678,13 +2726,14 @@ def execute_merge(manifest, approval_token, output_dir=None):
             reader = csv.reader(handle)
             v_headers = next(reader, [])
             v_count = sum(1 for _ in reader)
-        if [str(h).strip() for h in v_headers] != schema or v_count != total_rows:
+        if [str(h).strip() for h in v_headers] != out_schema or v_count != total_rows:
             raise ValueError('Kiểm chứng file merge tạm thất bại (header/số dòng lệch) — đã hủy, không công bố kết quả.')
         os.replace(tmp, final)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
     report = {'action': 'merge', 'policy': 'append-v1', 'inputs': manifest,
+              'schema': out_schema, 'include_source_col': bool(include_source_col),
               'total_rows': total_rows, 'output': final.name,
               'output_sha256': file_hash(final)}
     result = {'output': str(final), 'report': None, 'output_sha256': report['output_sha256'],

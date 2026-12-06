@@ -2840,6 +2840,103 @@ def run():
            and len(cloud_calls_93) == 1 and cloud_calls_93[0][0] == 'smart'
            and 'value="cloud"' in ui_93 and 'id="cloudPiiBox"' in ui_93 and 'confirmCloudPropose(' in ui_93)
 
+        # S-94: F1 promote completed run output to uploaded source file & chain next run
+        f94_csv = _csv_bytes([['Ma', 'Ten', 'Luong'], ['E1', 'An', '10'], ['E2', 'Binh', '20'], ['E3', 'Chi', '30']])
+        f94_id = client.post('/api/files/upload', files={'file': ('emp94.csv', f94_csv, 'text/csv')}).json()['id']
+        pv94 = client.post('/api/jobs/preview', json={
+            'source_file_id': f94_id,
+            'plan': {'action': 'filter', 'key': 'Luong', 'value': '> 15'},
+            'prompt': 'Loc luong > 15',
+        }).json()
+        prom_unfin = client.post(f"/api/runs/{pv94['run_id']}/promote-to-file")
+        ex94 = client.post('/api/jobs/execute', json={'run_id': pv94['run_id'], 'approval_token': pv94['approval_token']})
+        prom_idor = anon.post(f"/api/runs/{pv94['run_id']}/promote-to-file", headers=hdr_a)
+        prom_ok = client.post(f"/api/runs/{pv94['run_id']}/promote-to-file")
+        pj94 = prom_ok.json()
+        pv94_chain = client.post('/api/jobs/preview', json={
+            'source_file_id': pj94['id'],
+            'plan': {'action': 'summary', 'key': 'Ten', 'value': 'Luong', 'agg': 'sum'},
+            'sheet': pj94.get('default_sheet', ''),
+            'header_row': pj94.get('header_row', 1),
+        }).json()
+        ex94_chain = client.post('/api/jobs/execute', json={
+            'run_id': pv94_chain['run_id'], 'approval_token': pv94_chain['approval_token'],
+        })
+        ui_94 = anon.get('/').text
+        ok('S-94 promote completed run output to source file (IDOR + status guard + chained summary + UI)',
+           prom_unfin.status_code == 400
+           and ex94.status_code == 200
+           and prom_idor.status_code == 404
+           and prom_ok.status_code == 200 and pj94['row_count'] == 2
+           and pj94['promoted_from_run_id'] == pv94['run_id']
+           and ex94_chain.status_code == 200
+           and 'promoteRunToFile(' in ui_94 and 'data-run-promote=' in ui_94)
+
+        # S-95: F2 multi-XLSX merge on Local Server with header_row auto-detect + Nguon_tep
+        import openpyxl as _oxl
+        xlsx_bufs = []
+        for idx95, rows95 in enumerate(([['Ma', 'Diem'], ['S1', 8], ['S2', 9]], [['Ma', 'Diem'], ['S3', 7]]), 1):
+            wb95 = _oxl.Workbook()
+            ws95 = wb95.active
+            ws95.title = 'BaoCao'
+            ws95.append(['BANG TONG HOP DIEM'])
+            for rr in rows95:
+                ws95.append(rr)
+            bio95 = io.BytesIO()
+            wb95.save(bio95)
+            xlsx_bufs.append((f'bang_{idx95}.xlsx', bio95.getvalue()))
+        m_ids = [
+            client.post('/api/files/upload', files={'file': (nm, raw, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}).json()['id']
+            for nm, raw in xlsx_bufs
+        ]
+        mpv = client.post('/api/jobs/merge/preview', json={'file_ids': m_ids, 'include_source_col': True})
+        mpv_j = mpv.json()
+        mex = client.post('/api/jobs/execute', json={'run_id': mpv_j['run_id'], 'approval_token': mpv_j['approval_token']})
+        mdl = client.get(f"/api/runs/{mpv_j['run_id']}/download")
+        m_rows = list(csv.reader(io.StringIO(mdl.content.decode('utf-8-sig'))))
+        ok('S-95 multi-XLSX merge headless on server with auto header_row + Nguon_tep + UI toggle',
+           mpv.status_code == 200 and mpv_j['preview']['schema'] == ['Ma', 'Diem', 'Nguon_tep']
+           and mex.status_code == 200
+           and len(m_rows) == 4 and m_rows[1][-1] == 'bang_1.xlsx' and m_rows[-1][-1] == 'bang_2.xlsx'
+           and 'id="mergeSrcCol"' in ui_94)
+
+        # S-96: F3 extended Batch actions (summary, clean, filter, lookup) headless XLSX + error isolation
+        b_ok1 = client.post('/api/files/upload', files={'file': ('b_ok1.csv', _csv_bytes([['Ma', 'Tien'], ['A', '100'], ['A', '50']]), 'text/csv')}).json()['id']
+        b_ok2 = client.post('/api/files/upload', files={'file': ('b_ok2.csv', _csv_bytes([['Ma', 'Tien'], ['B', '200']]), 'text/csv')}).json()['id']
+        b_bad = client.post('/api/files/upload', files={'file': ('b_bad.csv', _csv_bytes([['Ma', 'Khac'], ['C', '9']]), 'text/csv')}).json()['id']
+        b_ref = client.post('/api/files/upload', files={'file': ('b_ref.csv', _csv_bytes([['Ma', 'Loai'], ['A', 'VIP'], ['B', 'STD']]), 'text/csv')}).json()['id']
+        bpv_sum = client.post('/api/jobs/batch/preview', json={
+            'action': 'summary', 'file_ids': [b_ok1, b_bad, b_ok2],
+            'plan': {'action': 'summary', 'key': 'Ma', 'value': 'Tien', 'agg': 'sum'},
+        })
+        bpv_sum_j = bpv_sum.json()
+        bex_sum = client.post('/api/jobs/execute', json={'run_id': bpv_sum_j['run_id'], 'approval_token': bpv_sum_j['approval_token']})
+        bdl_sum = client.get(f"/api/runs/{bpv_sum_j['run_id']}/download")
+        with zipfile.ZipFile(io.BytesIO(bdl_sum.content)) as zf_sum:
+            names_sum = zf_sum.namelist()
+            bsum_meta = json.loads(zf_sum.read('batch_summary.json').decode('utf-8'))
+        prom_batch = client.post(f"/api/runs/{bpv_sum_j['run_id']}/promote-to-file")
+        bpv_lkp_noref = client.post('/api/jobs/batch/preview', json={
+            'action': 'lookup', 'file_ids': [b_ok1, b_ok2],
+            'plan': {'action': 'lookup', 'key': 'Ma', 'ref_key': 'Ma', 'ref_value': 'Loai'},
+        })
+        bpv_lkp = client.post('/api/jobs/batch/preview', json={
+            'action': 'lookup', 'file_ids': [b_ok1, b_ok2], 'ref_file_id': b_ref,
+            'plan': {'action': 'lookup', 'key': 'Ma', 'ref_key': 'Ma', 'ref_value': 'Loai'},
+        }).json()
+        bex_lkp = client.post('/api/jobs/execute', json={'run_id': bpv_lkp['run_id'], 'approval_token': bpv_lkp['approval_token']})
+        bdl_lkp = client.get(f"/api/runs/{bpv_lkp['run_id']}/download")
+        with zipfile.ZipFile(io.BytesIO(bdl_lkp.content)) as zf_lkp:
+            blkp_meta = json.loads(zf_lkp.read('batch_summary.json').decode('utf-8'))
+        ok('S-96 extended Batch summary/lookup produce headless XLSX ZIPs with per-file error isolation',
+           bpv_sum.status_code == 200 and bex_sum.status_code == 200
+           and bsum_meta['succeeded'] == 2 and bsum_meta['failed'] == 1
+           and sum(1 for n in names_sum if n.endswith('.xlsx')) == 2
+           and prom_batch.status_code == 400
+           and bpv_lkp_noref.status_code == 400
+           and bex_lkp.status_code == 200 and blkp_meta['succeeded'] == 2
+           and 'id="batchActionSel"' in ui_94 and 'value="batch_summary"' in ui_94)
+
     excel_app.WORK = orig_work
     print(f'\nAll {len(CHECKS)} local-server checks passed.')
 

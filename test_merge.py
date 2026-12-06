@@ -247,4 +247,52 @@ with tempfile.TemporaryDirectory() as td:
     with open(Path(result['output']), encoding='utf-8-sig') as fh:
         ok('G-32 merged output really holds 24.000 data rows', sum(1 for _ in fh) - 1 == 24_000)
 
+    print('--- F2 extension: include_source_col & multi-xlsx headless merge ---')
+    p_src = app.preview_merge([fa, fb], output_dir=out, include_source_col=True)
+    ok('G-33 preview adds Nguon_tep to schema and token rejects toggle mismatch',
+       p_src['schema'] == ['Mã', 'Tên', 'Điểm', 'Nguon_tep']
+       and p_src['sample_rows'][0][-1] == 'a.csv')
+    try:
+        app.execute_merge(p_src['manifest'], p_src['approval_token'], output_dir=out, include_source_col=False)
+        ok('G-33b flipped include_source_col rejected', False)
+    except ValueError:
+        ok('G-33b flipped include_source_col rejected', True)
+    r_src = app.execute_merge(p_src['manifest'], p_src['approval_token'], output_dir=out, include_source_col=True)
+    src_rows = app.load_csv(Path(r_src['output']))
+    ok('G-33c merged CSV carries Nguon_tep labels',
+       src_rows[0] == ['Mã', 'Tên', 'Điểm', 'Nguon_tep']
+       and src_rows[1][-1] == 'a.csv'
+       and src_rows[-1][-1] == 'b.csv')
+    f_dupcol = wcsv(base, 'dup_nguon.csv', 'Mã,Nguon_tep\nSV1,x\n')
+    f_dupcol2 = wcsv(base, 'dup_nguon2.csv', 'Mã,Nguon_tep\nSV2,y\n')
+    try:
+        app.preview_merge([f_dupcol, f_dupcol2], output_dir=out, include_source_col=True)
+        ok('G-33d conflict column Nguon_tep refused', False)
+    except ValueError:
+        ok('G-33d conflict column Nguon_tep refused', True)
+
+    kho_src = Path(__file__).resolve().parent / 'examples' / 'real_like' / 'kho_hang.xlsx'
+    assert kho_src.is_file(), f'Missing real_like fixture: {kho_src}'
+    x1 = base / 'kho_T1.xlsx'
+    x2 = base / 'kho_T2.xlsx'
+    raw_kho = kho_src.read_bytes()
+    x1.write_bytes(raw_kho)
+    x2.write_bytes(raw_kho)
+    try:
+        app.preview_merge([x1, x2], output_dir=out)
+        ok('G-34a default allow_xlsx=False still refuses .xlsx', False)
+    except ValueError:
+        ok('G-34a default allow_xlsx=False still refuses .xlsx', True)
+    specs_xlsx = [
+        {'path': x1, 'header_row': 3, 'source_label': 'kho_T1.xlsx'},
+        {'path': x2, 'header_row': 3, 'source_label': 'kho_T2.xlsx'},
+    ]
+    px = app.preview_merge(None, output_dir=out, allow_xlsx=True, input_specs=specs_xlsx,
+                           include_source_col=True, allow_com=False)
+    rx = app.execute_merge(px['manifest'], px['approval_token'], output_dir=out,
+                           include_source_col=True, allow_com=False)
+    x_rows = app.load_csv(Path(rx['output']))[1:]
+    ok('G-34 multi-xlsx merge headless succeeds with header_row=3 & Nguon_tep',
+       len(x_rows) == 202 and x_rows[0][-1] == 'kho_T1.xlsx' and x_rows[-1][-1] == 'kho_T2.xlsx')
+
 print(f'\nAll {PASS} merge acceptance checks passed.')

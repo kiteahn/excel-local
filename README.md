@@ -1,8 +1,8 @@
-# Excel Local Lazy (v2.5)
+# Excel Local Lazy (v2.6)
 
 Ứng dụng Windows xử lý bảng tính cục bộ theo hướng **Web-first Local Product** trên một lõi Python duy nhất ([app.py](app.py)):
 
-- **Local Workspace Server — Giao diện chính (`Mo-Web-App.cmd` / `local_server.py` + `web_ui.html`):** máy chủ web cục bộ FastAPI + SQLite + xác thực `scrypt` + cô lập tài khoản, chạy chế độ **headless (`allow_com=False`)** không phụ thuộc Excel COM, có trình dựng kế hoạch trực quan hỗ trợ cả khóa ghép cặp `F1`/`F3` và danh sách `selected_columns` an toàn với tên cột chứa `,`/`;` (không cần gõ JSON), chuẩn hóa Unicode NFC đồng bộ Python–Rust khi đối chiếu tiêu đề, cảnh báo số lượng ô công thức dùng giá trị đã lưu (`formula_cells`), hiển thị tóm tắt dữ liệu từng dòng ngay cạnh nút chọn giữ/xóa trùng F6b (`row_previews`), kiểm chứng đầu ra xóa trùng CSV đúng dialect, tải nhiều tệp bằng chọn hoặc kéo thả (`Chọn tất cả` cho Batch/Merge), xem mẫu bảng theo sheet (`GET /api/files/{id}/sample`) và xem nhanh kết quả đã xuất ngay trong trình duyệt (`output_preview`), tùy chọn đọc số VN linh hoạt (`8,5`, `500.000 đ`) / khóa ngày tháng đồng bộ Desktop, chọn chế độ AI cục bộ (Heuristic 0ms hoặc Ollama Local `127.0.0.1:11435`) hoặc **Cloud Smart Router kèm hộp duyệt PII bắt buộc (`POST /api/ai/cloud-preview` + `cloud_approval_token`)**, vòng phản hồi sửa nhãn AI (`Flywheel`), lọc lịch sử/nạp lại kế hoạch, xuất/nhập Template JSON, xuất CSV/`?format=xlsx`/PDF an toàn và quản lý qua `server.ps1`.
+- **Local Workspace Server — Giao diện chính (`Mo-Web-App.cmd` / `local_server.py` + `web_ui.html`):** máy chủ web cục bộ FastAPI + SQLite + xác thực `scrypt` + cô lập tài khoản, chạy chế độ **headless (`allow_com=False`)** không phụ thuộc Excel COM, hỗ trợ **nối chuỗi pipeline 1-click (`POST /api/runs/{run_id}/promote-to-file` — dùng ngay kết quả vừa chạy làm tệp nguồn cho bước kế tiếp)**, **gộp nhiều file CSV/XLSX kèm tự dò dòng tiêu đề & cột đánh dấu `Nguon_tep` (`allow_xlsx=True`)**, **chạy hàng loạt Batch cả cho `summary`/`clean`/`filter`/`lookup` xuất ZIP XLSX chuẩn headless lẫn `verify`/`scan`**, trình dựng kế hoạch trực quan cho khóa ghép cặp & `selected_columns` an toàn với `,`/`;`, chuẩn hóa Unicode NFC đồng bộ Python–Rust, cảnh báo `formula_cells`, xem tóm tắt dữ liệu F6b (`row_previews`), chọn chế độ AI cục bộ (Heuristic/Ollama) hoặc **Cloud Smart Router kèm hộp duyệt PII bắt buộc (`POST /api/ai/cloud-preview` + `cloud_approval_token`)**, phản hồi AI (`Flywheel`), lọc lịch sử/nạp lại kế hoạch, xuất/nhập Template JSON, xuất CSV/`?format=xlsx`/PDF an toàn và quản lý qua `server.ps1`.
 - **Desktop GUI/CLI — Chế độ bảo trì (`app.py`, 100% Python Standard Library):** giao diện Tk + đối soát độc lập bằng native Microsoft Excel Desktop (COM) dành cho các ca cần Excel Desktop tính lại công thức gốc.
 - **Rust sidecar tùy chọn (`rust-core/`):** tăng tốc kiểm chứng đối chiếu CSV (`verify_csv`); nhánh thử nghiệm port 1:1 `rust-app/` tạm đóng băng để tập trung nguồn lực vào 1 lõi duy nhất.
 
@@ -38,8 +38,8 @@ Chạy một lần `Tao-Shortcut.bat` để tạo biểu tượng **Excel Local 
 | Tổng hợp (`summary`) | Cộng/đếm/trung bình một cột số theo nhóm; SUM/COUNT trên vùng riêng của từng nhóm trong Excel được so với tổng Decimal và số dòng tính độc lập bằng Python |
 | Làm sạch (`clean`) | Bỏ khoảng trắng đầu/cuối và chuẩn NFC ở một cột, trên sheet kết quả; không xóa dòng trùng |
 | Tách tệp (`split` / F2a) | **Chỉ đọc file nguồn**: tách 1 tệp theo giá trị cột khóa thành nhiều CSV trong thư mục con + `index.json` + biên bản JSON (ghi nguyên tử qua thư mục tạm) |
-| Gộp tệp (`merge` / F2b) | **Chỉ đọc file nguồn**: gộp nhiều CSV cùng cấu trúc cột theo thứ tự manifest thành 1 CSV mới + biên bản JSON kiểm `output_sha256` |
-| Quét chất lượng (`scan` / F4) | **Chỉ đọc**: phát hiện khóa trùng, khóa trống, ô trống, mã lỗi `#DIV/0!`/`#N/A` và khoảng trắng thừa; xuất báo cáo CSV + JSON (hỗ trợ chạy hàng loạt trên Local Server) |
+| Gộp tệp (`merge` / F2b) | **Chỉ đọc file nguồn**: gộp nhiều CSV (hoặc cả `.xlsx` cùng cấu trúc cột trên Local Server với `header_row` tự dò) theo thứ tự manifest thành 1 CSV mới + tùy chọn thêm cột `Nguon_tep` + biên bản JSON kiểm `output_sha256` |
+| Quét & Hàng loạt (`scan`, `batch_*`) | Chạy hàng loạt (`Batch`) không phụ thuộc Excel COM cho cả **CSV (`verify`, `scan`)** lẫn **workbook XLSX (`summary`, `clean`, `filter`, `lookup`)** qua thư mục ZIP + `batch_summary.json`, lỗi từng file được cô lập; hỗ trợ **Dùng làm nguồn (`promote-to-file`)** để nối chuỗi nhiều bước xử lý trên một kết quả đơn |
 | Phân tích nghi trùng (`dedupe` / F6) | **Chỉ đọc**: gom nhóm bản ghi giống/gần giống theo NFC + bỏ dấu + Dice bigram đa tập, gắn cờ cột xung đột, không sửa file nguồn |
 | Loại bỏ trùng (`dedupe_remove` / F6b) | **Chỉ hỗ trợ CSV ở v1**: xóa đúng các dòng đã chọn giữ (`keep`) sau bước preview + approval token, đối soát độc lập multiset dòng kết quả + xuất CSV mới và biên bản JSON (UI/Server chặn `.xlsx` ngay trước khi ghi) |
 | AI tiếng Việt | Tự động phân tích yêu cầu ngôn ngữ tự nhiên thành thao tác phù hợp (hoặc `clarify` để hỏi lại); hỗ trợ mẫu kế hoạch (`plan_templates` / F5) tách biệt token giữa các file |
@@ -148,8 +148,8 @@ Trước khi đóng gói hoặc phát hành bản mới:
 
 `.github/workflows/tests.yml` gồm 2 job chạy trên cả `windows-latest` và `ubuntu-latest` (không dùng Excel, không gọi cloud, không dùng khóa thật):
 
-- **`offline`:** chạy toàn bộ **47 suite offline** từ `tests_offline.txt` (chỉ Python stdlib); trên Windows chạy thêm `test_router.py` và `test_security_privacy.py`.
-- **`local-server`:** cài `fonts-dejavu-core` (trên Ubuntu) + `requirements-server.txt` và chạy `test_local_server.py` (98 check) và `test_real_data_headless.py` (16 check).
+- **`offline`:** chạy toàn bộ **47 suite offline** từ `tests_offline.txt` (chỉ Python stdlib, gồm `test_merge.py` 38 check); trên Windows chạy thêm `test_router.py` và `test_security_privacy.py`.
+- **`local-server`:** cài `fonts-dejavu-core` (trên Ubuntu) + `requirements-server.txt` và chạy `test_local_server.py` (101 check) và `test_real_data_headless.py` (17 check).
 
 Các test cần Excel Desktop/GUI chỉ chạy cục bộ qua `run_all_tests.ps1` trên Windows có Microsoft Excel.
 
@@ -177,4 +177,4 @@ python -X utf8 app.py --source "examples/ho-so-mau.xlsx" --reference "examples/d
 
 Sau khi kiểm tra JSON, lưu đúng đối tượng `preview.plan` thành `plan.json`. Chạy lại cùng nguồn/sheet/hàng tiêu đề và tùy chọn PDF, dùng `--plan plan.json --approve TOKEN`, với TOKEN là `preview.approval_token` đã xem. Thay đổi bất kỳ thành phần được chấp nhận sẽ bị từ chối và cần xem trước lại. `--ref-header-row` hỗ trợ hàng tiêu đề riêng cho danh mục.
 
-Khởi động nhanh Web Workspace bằng `Mo-Web-App.cmd` (hoặc `powershell -NoProfile -File .\server.ps1 start`), hoặc mở Desktop GUI bằng `start.cmd` / `python app.py` để sử dụng **v2.5**.
+Khởi động nhanh Web Workspace bằng `Mo-Web-App.cmd` (hoặc `powershell -NoProfile -File .\server.ps1 start`), hoặc mở Desktop GUI bằng `start.cmd` / `python app.py` để sử dụng **v2.6**.
