@@ -90,6 +90,13 @@ CASES = [
      ("summary", "Nhóm", "", "", "")),
     ("Số lượng từng loại sản phẩm", ["Loại", "Tên sản phẩm"], (),
      ("summary", "Loại", "", "", "")),
+    # A2 NFD-vs-NFC regression: NFD headers from macOS CSVs must match NFC prompts/queries without colliding on unaccented twins.
+    ("Làm sạch cột Mã", ["Ma", "Ma\u0303"], (),
+     ("clean", "Ma\u0303", "", "", "")),
+    ("Lọc Ma\u0303 >= 5", ["Ma", "Ma\u0303"], (),
+     ("filter", "Ma\u0303", ">= 5", "", None)),
+    ("Làm sạch cột Họ tên", ["Ho\u0323 te\u0302n", "Lơ\u0301p"], (),
+     ("clean", "Ho\u0323 te\u0302n", "", "", "")),
 ]
 
 def run():

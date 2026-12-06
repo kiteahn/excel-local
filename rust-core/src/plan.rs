@@ -18,6 +18,14 @@ use unicode_normalization::UnicodeNormalization;
 // Text helpers mirroring ai_client.py
 // ---------------------------------------------------------------------------
 
+fn nfc(s: &str) -> String {
+    s.nfc().collect()
+}
+
+fn nfc_lower(s: &str) -> String {
+    lower(strip(&nfc(s)))
+}
+
 fn lower(s: &str) -> String {
     s.to_lowercase()
 }
@@ -278,9 +286,9 @@ fn fuzzy_match_column(candidate: &str, valid_columns: &[String]) -> String {
     if candidate.is_empty() || valid_columns.iter().any(|c| c == candidate) {
         return candidate.to_string();
     }
-    let cand_lower = lower(strip(candidate));
+    let cand_lower = nfc_lower(candidate);
     for col in valid_columns {
-        if lower(strip(col)) == cand_lower {
+        if nfc_lower(col) == cand_lower {
             return col.clone();
         }
     }
@@ -1879,25 +1887,81 @@ fn lookup_plan(p_lower: &str, source_columns: &[String], reference_columns: &[St
 // infer_smart_plan + protocol entry
 // ---------------------------------------------------------------------------
 
+fn restore_col_expr(val: &str, restore: &HashMap<String, String>) -> String {
+    if val.is_empty() {
+        return String::new();
+    }
+    if let Some(orig) = restore.get(val) {
+        return orig.clone();
+    }
+    if val.contains(", ") {
+        return val
+            .split(", ")
+            .map(|p| restore.get(p).cloned().unwrap_or_else(|| p.to_string()))
+            .collect::<Vec<String>>()
+            .join(", ");
+    }
+    val.to_string()
+}
+
+fn restore_plan_columns(
+    mut plan: Value,
+    src_restore: &HashMap<String, String>,
+    ref_restore: &HashMap<String, String>,
+) -> Value {
+    if let Some(obj) = plan.as_object_mut() {
+        let is_filter = obj.get("action").and_then(Value::as_str) == Some("filter");
+        for field in ["key", "value", "selected_columns"] {
+            if let Some(val) = obj.get(field).and_then(Value::as_str).map(|s| s.to_string()) {
+                obj.insert(field.to_string(), Value::String(restore_col_expr(&val, src_restore)));
+            }
+        }
+        if let Some(val) = obj.get("ref_key").and_then(Value::as_str).map(|s| s.to_string()) {
+            let map = if is_filter { src_restore } else { ref_restore };
+            obj.insert("ref_key".to_string(), Value::String(restore_col_expr(&val, map)));
+        }
+        if let Some(val) = obj.get("ref_value").and_then(Value::as_str).map(|s| s.to_string()) {
+            obj.insert("ref_value".to_string(), Value::String(restore_col_expr(&val, ref_restore)));
+        }
+    }
+    plan
+}
+
 fn infer_smart_plan(prompt: &str, source_columns: &[String], reference_columns: &[String]) -> Option<Value> {
-    let p_lower = lower(strip(prompt));
-    if let Some(p) = qa_clarify_plan(&p_lower, source_columns, reference_columns) {
-        return Some(p);
+    let prompt_nfc = nfc(prompt);
+    let p_lower = lower(strip(&prompt_nfc));
+    let mut src_nfc = Vec::with_capacity(source_columns.len());
+    let mut src_restore: HashMap<String, String> = HashMap::new();
+    for orig in source_columns {
+        let norm = nfc(orig);
+        src_restore.entry(norm.clone()).or_insert_with(|| orig.clone());
+        src_nfc.push(norm);
     }
-    if let Some(p) = verify_plan(&p_lower, source_columns, reference_columns) {
-        return Some(p);
+    let mut ref_nfc = Vec::with_capacity(reference_columns.len());
+    let mut ref_restore: HashMap<String, String> = HashMap::new();
+    for orig in reference_columns {
+        let norm = nfc(orig);
+        ref_restore.entry(norm.clone()).or_insert_with(|| orig.clone());
+        ref_nfc.push(norm);
     }
-    if let Some(p) = lookup_plan(&p_lower, source_columns, reference_columns) {
-        return Some(p);
+
+    if let Some(p) = qa_clarify_plan(&p_lower, &src_nfc, &ref_nfc) {
+        return Some(restore_plan_columns(p, &src_restore, &ref_restore));
     }
-    if let Some(p) = summary_plan(&p_lower, source_columns) {
-        return Some(p);
+    if let Some(p) = verify_plan(&p_lower, &src_nfc, &ref_nfc) {
+        return Some(restore_plan_columns(p, &src_restore, &ref_restore));
     }
-    if let Some(p) = clean_plan(&p_lower, source_columns) {
-        return Some(p);
+    if let Some(p) = lookup_plan(&p_lower, &src_nfc, &ref_nfc) {
+        return Some(restore_plan_columns(p, &src_restore, &ref_restore));
     }
-    if let Some(p) = filter_plan(prompt, &p_lower, source_columns) {
-        return Some(p);
+    if let Some(p) = summary_plan(&p_lower, &src_nfc) {
+        return Some(restore_plan_columns(p, &src_restore, &ref_restore));
+    }
+    if let Some(p) = clean_plan(&p_lower, &src_nfc) {
+        return Some(restore_plan_columns(p, &src_restore, &ref_restore));
+    }
+    if let Some(p) = filter_plan(&prompt_nfc, &p_lower, &src_nfc) {
+        return Some(restore_plan_columns(p, &src_restore, &ref_restore));
     }
     None
 }

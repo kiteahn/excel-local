@@ -108,6 +108,9 @@ def targeted_cases():
         ('Lọc các mặt hàng có Số lượng >= 30', ['Mã hàng', 'Tên hàng', 'Nhóm hàng', 'Số lượng'], []),
         ('Lọc các đơn hàng có Số lượng > 5', ['Mã đơn', 'Khách hàng', 'Mã hàng', 'Số lượng'], []),
         ('Số lượng từng loại sản phẩm', ['Loại', 'Tên sản phẩm'], []),
+        ('Làm sạch cột Mã', ['Ma', 'Ma\u0303'], []),
+        ('Lọc Ma\u0303 >= 5', ['Ma', 'Ma\u0303'], []),
+        ('Làm sạch cột Họ tên', ['Ho\u0323 te\u0302n', 'Lơ\u0301p'], []),
     ]
 
 

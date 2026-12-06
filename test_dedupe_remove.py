@@ -185,6 +185,55 @@ res2 = app.execute_dedupe_remove(SRC2, plan2, pv2['token'], output_dir=TMP / 'ou
 out2 = app.load_csv(Path(res2['output_path']))
 check('R-16 identical-rows group executes + verifies', len(out2) == 3 and res2['rows_removed'] == 1)
 
+# R-17: Semicolon + UTF-8 BOM CSV with Unicode headers round-trips through preview/execute/verify.
+SRC_SEMI = TMP / 'semi_vn.csv'
+SRC_SEMI.write_bytes((
+    'Mã khách;Họ và tên;Đơn vị / Phòng ban\n'
+    'KH01;Nguyễn Văn An;Kế toán\n'
+    'KH02;Nguyen Van An;Kế toán\n'
+    'KH03;Lê Hoàng Cường;Nhân sự\n'
+).replace(';', ';').encode('utf-8-sig'))
+snap_semi = app.inspect_file(SRC_SEMI)
+an_semi = app.run_dedupe(snap_semi, app.validate_plan(
+    {'action': 'dedupe', 'key': 'Họ và tên', 'selected_columns': 'Đơn vị / Phòng ban'}, snap_semi, None))
+plan_semi = {'action': 'dedupe_remove', 'key': 'Họ và tên', 'selected_columns': 'Đơn vị / Phòng ban',
+             'threshold': 0.85, 'fold_diacritics': True, 'keep': app.bulk_keep_first(an_semi['groups'])}
+pv_semi = app.preview_dedupe_remove(SRC_SEMI, dict(plan_semi), output_dir=TMP / 'out_semi')
+res_semi = app.execute_dedupe_remove(SRC_SEMI, dict(plan_semi), pv_semi['token'], output_dir=TMP / 'out_semi')
+with open(res_semi['output_path'], encoding='utf-8-sig', newline='') as fh:
+    semi_written = list(_csv.reader(fh))
+check('R-17 semicolon UTF-8 BOM Unicode dedupe_remove executes + verifies header',
+      res_semi['rows_removed'] == 1 and semi_written[0] == ['Mã khách', 'Họ và tên', 'Đơn vị / Phòng ban'])
+
+# R-18: Single-column CSV whose cells contain ';' must verify cleanly (no Sniffer misclassification) and catch header tampering.
+SRC_1COL = TMP / 'one_col_semi.csv'
+SRC_1COL.write_text(
+    'Ghi chú\n'
+    'Nguyễn Văn An; khu A\n'
+    'Nguyen Van An; khu A\n'
+    'Lê Hoàng Cường; khu B\n',
+    encoding='utf-8-sig',
+)
+snap_1c = app.inspect_file(SRC_1COL)
+an_1c = app.run_dedupe(snap_1c, app.validate_plan(
+    {'action': 'dedupe', 'key': 'Ghi chú', 'selected_columns': ''}, snap_1c, None))
+plan_1c = {'action': 'dedupe_remove', 'key': 'Ghi chú', 'selected_columns': '',
+           'threshold': 0.85, 'fold_diacritics': True, 'keep': app.bulk_keep_first(an_1c['groups'])}
+pv_1c = app.preview_dedupe_remove(SRC_1COL, dict(plan_1c), output_dir=TMP / 'out_1c')
+res_1c = app.execute_dedupe_remove(SRC_1COL, dict(plan_1c), pv_1c['token'], output_dir=TMP / 'out_1c')
+bad_hdr_1c = TMP / 'bad_hdr_1c.csv'
+with open(res_1c['output_path'], encoding='utf-8-sig', newline='') as fh:
+    rows_1c = list(_csv.reader(fh))
+with open(bad_hdr_1c, 'w', encoding='utf-8-sig', newline='') as fh:
+    w = _csv.writer(fh)
+    w.writerow(['Sai_tieu_de'])
+    w.writerows(rows_1c[1:])
+check('R-18 single-col semicolon-in-cells verifies + tampered header caught',
+      res_1c['rows_removed'] == 1
+      and rows_1c == [['Ghi chú'], ['Nguyễn Văn An; khu A'], ['Lê Hoàng Cường; khu B']]
+      and any('tiêu đề' in p for p in app._verify_dedupe_output(
+          bad_hdr_1c, snap_1c, an_1c['groups'], plan_1c['keep'], sha(SRC_1COL))))
+
 # R-14/R-15: the generic workbook paths must REFUSE the action
 # (CTO invariant: no removal rights in generic execution).
 try:

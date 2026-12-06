@@ -155,8 +155,8 @@
           <input id="pbExtraRefKeys" placeholder="Để trống nếu chỉ đối chiếu 1 cột khóa" oninput="syncPlanFromBuilder()" />
         </div>
         <div id="pbColsWrap" style="margin-top:6px;">
-          <label id="pbColsLabel">Cột bổ sung / so sánh (bấm chọn nhanh hoặc nhập cách nhau bằng dấu phẩy)</label>
-          <input id="pbCols" placeholder="Để trống nếu dùng mặc định" oninput="syncPlanFromBuilder();renderColChips()" />
+          <label id="pbColsLabel">Cột bổ sung / so sánh (bấm chip giữ nguyên tên có dấu phẩy/chấm phẩy)</label>
+          <input id="pbCols" placeholder="Để trống nếu dùng mặc định" oninput="onPbColsInput()" />
           <div id="pbColChips" class="chips"></div>
         </div>
         <div class="row" style="margin-top:8px;gap:16px;align-items:center;">
@@ -261,7 +261,7 @@
 </div>
 
 <script>
-let hasUsers = true, lastPreview = null, execBusy = false, loadedRuns = [], runsPollTimer = null, wasAnyRunning = false, loadedTemplates = [], loadedFiles = [], activeF6b = null, f6bPanelSeq = 0, f6bPreviewSeq = 0, multiPreviewSeq = 0, pendingMultiMeta = null, singlePreviewSeq = 0, pendingSingleMeta = null, proposeSeq = 0, lastF6bReturnKey = null, currentUser = null, activeSrcHeaders = null, activeRefHeaders = null, lastProposed = null;
+let hasUsers = true, lastPreview = null, execBusy = false, loadedRuns = [], runsPollTimer = null, wasAnyRunning = false, loadedTemplates = [], loadedFiles = [], activeF6b = null, f6bPanelSeq = 0, f6bPreviewSeq = 0, multiPreviewSeq = 0, pendingMultiMeta = null, singlePreviewSeq = 0, pendingSingleMeta = null, proposeSeq = 0, lastF6bReturnKey = null, currentUser = null, activeSrcHeaders = null, activeRefHeaders = null, lastProposed = null, pbSelectedCols = [];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(url, opts={}) {
   const { timeoutMs = 30000, ...fetchOpts } = opts;
@@ -418,17 +418,33 @@ function renderColChips() {
   const wrap = document.getElementById('pbColChips');
   if (!wrap) return;
   const headers = _currentSrcHeaders();
-  const chosen = new Set(String(document.getElementById('pbCols').value || '').split(',').map(s => s.trim()).filter(Boolean));
+  const chosen = new Set(pbSelectedCols);
   wrap.innerHTML = headers.map((h, i) => `<button type="button" class="chip${chosen.has(h) ? ' on' : ''}" onclick="toggleColChip(${i})">${esc(h)}</button>`).join('');
 }
 function toggleColChip(idx) {
   const headers = _currentSrcHeaders();
   const col = headers[idx];
   if (!col) return;
-  const list = String(document.getElementById('pbCols').value || '').split(',').map(s => s.trim()).filter(Boolean);
+  const list = [...pbSelectedCols];
   const pos = list.indexOf(col);
   if (pos >= 0) list.splice(pos, 1); else list.push(col);
-  document.getElementById('pbCols').value = list.join(', ');
+  pbSelectedCols = list;
+  const el = document.getElementById('pbCols');
+  if (el) el.value = list.join(', ');
+  renderColChips();
+  syncPlanFromBuilder();
+}
+function onPbColsInput() {
+  const el = document.getElementById('pbCols');
+  const raw = String(el ? el.value : '').trim();
+  const headers = _currentSrcHeaders();
+  if (!raw) {
+    pbSelectedCols = [];
+  } else if (headers.includes(raw)) {
+    pbSelectedCols = [raw];
+  } else {
+    pbSelectedCols = raw.split(',').map(s => s.trim()).filter(Boolean);
+  }
   renderColChips();
   syncPlanFromBuilder();
 }
@@ -493,15 +509,16 @@ function syncPlanFromBuilder() {
     : [];
   const fullKey = [key, ...extraK].filter(Boolean).join(', ');
   if (fullKey || act !== 'scan') plan.key = fullKey;
-  const cols = String(document.getElementById('pbCols').value || '').trim();
+  const hasDelimInCols = pbSelectedCols.some(c => /[,;\n]/.test(c));
+  const colsPayload = pbSelectedCols.length ? (hasDelimInCols ? [...pbSelectedCols] : pbSelectedCols.join(', ')) : '';
   if (act === 'summary') {
     const agg = document.getElementById('pbAgg').value || 'sum';
     plan.agg = agg;
     if (agg !== 'count') plan.value = document.getElementById('pbValue').value || '';
-    if (cols) plan.selected_columns = cols;
+    if (colsPayload) plan.selected_columns = colsPayload;
   } else if (act === 'filter') {
     plan.value = String(document.getElementById('pbFilterVal').value || '*').trim() || '*';
-    if (cols) plan.selected_columns = cols;
+    if (colsPayload) plan.selected_columns = colsPayload;
   } else if (act === 'lookup') {
     const rk = document.getElementById('pbRefKey').value || '';
     const extraRK = document.getElementById('pbExtraRefKeys')
@@ -511,14 +528,14 @@ function syncPlanFromBuilder() {
     plan.ref_value = document.getElementById('pbRefValue').value || '';
   } else if (act === 'verify') {
     plan.ref_key = document.getElementById('pbRefKey').value || '';
-    if (cols) plan.selected_columns = cols;
+    if (colsPayload) plan.selected_columns = colsPayload;
   } else if (act === 'dedupe') {
-    if (cols) plan.selected_columns = cols;
+    if (colsPayload) plan.selected_columns = colsPayload;
     const thr = Number(document.getElementById('pbThreshold').value);
     plan.threshold = Number.isFinite(thr) ? thr : 0.85;
     plan.fold_diacritics = !!document.getElementById('pbFold').checked;
   } else if (act === 'scan' || act === 'split') {
-    if (cols) plan.selected_columns = cols;
+    if (colsPayload) plan.selected_columns = colsPayload;
   }
   const lenEl = document.getElementById('pbLenient');
   const dtEl = document.getElementById('pbDates');
@@ -562,7 +579,13 @@ function syncBuilderFromPlan(plan) {
   _fillColSelect('pbRefValue', refHdrs, false, plan.ref_value || '');
   if (plan.agg) document.getElementById('pbAgg').value = plan.agg;
   if (plan.action === 'filter') document.getElementById('pbFilterVal').value = plan.value || '*';
-  document.getElementById('pbCols').value = plan.selected_columns || '';
+  if (Array.isArray(plan.selected_columns)) {
+    pbSelectedCols = plan.selected_columns.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim());
+  } else {
+    const rawSel = String(plan.selected_columns || '').trim();
+    pbSelectedCols = !rawSel ? [] : (srcHdrs.includes(rawSel) ? [rawSel] : rawSel.split(',').map(s => s.trim()).filter(Boolean));
+  }
+  document.getElementById('pbCols').value = pbSelectedCols.join(', ');
   if (typeof plan.threshold === 'number') document.getElementById('pbThreshold').value = plan.threshold;
   if (typeof plan.fold_diacritics === 'boolean') document.getElementById('pbFold').checked = plan.fold_diacritics;
   if (typeof plan.lenient_numbers === 'boolean' && document.getElementById('pbLenient')) {
@@ -620,13 +643,16 @@ async function onSheetOrHeaderChange(side) {
       activeSrcHeaders = hdrs;
       const meta = document.getElementById('srcMeta');
       if (meta) {
-        meta.textContent = `Cột nguồn (${hdrs.length} · sheet ${s.sheet} · dòng tiêu đề ${Number(s.header_row)}): ${hdrs.join(', ')}`;
+        const fWarn = Number(s.formula_cells || 0) > 0 ? ` · ⚠ ${Number(s.formula_cells)} ô công thức (chỉ đọc giá trị đã lưu)` : '';
+        meta.textContent = `Cột nguồn (${hdrs.length} · sheet ${s.sheet} · dòng tiêu đề ${Number(s.header_row)}): ${hdrs.join(', ')}${fWarn}`;
       }
       const act = document.getElementById('pbAction') ? document.getElementById('pbAction').value : 'summary';
       _fillColSelect('pbKey', hdrs, act === 'scan', '');
       const defVal = hdrs.length > 1 ? hdrs[hdrs.length - 1] : (hdrs[0] || '');
       _fillColSelect('pbValue', hdrs, false, defVal);
       if (document.getElementById('pbExtraKeys')) document.getElementById('pbExtraKeys').value = '';
+      pbSelectedCols = [];
+      if (document.getElementById('pbCols')) document.getElementById('pbCols').value = '';
       renderKeyChips();
       renderColChips();
       syncPlanFromBuilder();
@@ -660,8 +686,12 @@ function syncFileMeta() {
   if (meta) {
     const hInfo = src && Number(src.header_row || 1) > 1 ? ` · dòng tiêu đề ${Number(src.header_row)}` : '';
     const healInfo = src && src.auto_heal ? ' · đã chữa ô gộp' : '';
-    meta.textContent = src ? `Cột nguồn (${(src.headers || []).length}${hInfo}${healInfo}): ${(src.headers || []).join(', ')}` : '';
+    const fWarn = src && Number(src.formula_cells || 0) > 0 ? ` · ⚠ ${Number(src.formula_cells)} ô công thức (chỉ đọc giá trị đã lưu)` : '';
+    meta.textContent = src ? `Cột nguồn (${(src.headers || []).length}${hInfo}${healInfo}): ${(src.headers || []).join(', ')}${fWarn}` : '';
   }
+  const srcHdrSet = new Set(src && Array.isArray(src.headers) ? src.headers : []);
+  pbSelectedCols = pbSelectedCols.filter(c => srcHdrSet.has(c));
+  if (document.getElementById('pbCols')) document.getElementById('pbCols').value = pbSelectedCols.join(', ');
   const act = document.getElementById('pbAction') ? document.getElementById('pbAction').value : 'summary';
   _fillColSelect('pbKey', src ? src.headers : [], act === 'scan', document.getElementById('pbKey') ? document.getElementById('pbKey').value : '');
   const defVal = src && Array.isArray(src.headers) && src.headers.length > 1 ? src.headers[src.headers.length - 1] : '';
@@ -1558,7 +1588,7 @@ async function previewDedupeRemove() {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
         source_file_id: snap.source_file_id,
-        key: p.key || '', selected_columns: p.selected_columns || '',
+        key: p.key || '', selected_columns: p.selected_columns ?? '',
         threshold: p.threshold ?? 0.85, fold_diacritics: p.fold_diacritics ?? true,
         keep, prompt: document.getElementById('promptBox').value,
       })

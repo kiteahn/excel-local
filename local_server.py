@@ -539,7 +539,8 @@ _SCHEMA_DDL = (
         row_count INTEGER NOT NULL,
         created_at TEXT NOT NULL,
         header_row INTEGER NOT NULL DEFAULT 1,
-        auto_heal INTEGER NOT NULL DEFAULT 0
+        auto_heal INTEGER NOT NULL DEFAULT 0,
+        formula_cells INTEGER NOT NULL DEFAULT 0
     )
     """,
     """
@@ -585,6 +586,10 @@ _SCHEMA_DDL = (
 )
 
 
+def _formula_cells_count(snap: dict) -> int:
+    return int(((snap.get('metadata') or {}).get('sheets') or {}).get(snap.get('sheet', ''), {}).get('formula_cells', 0) or 0)
+
+
 def _init_db(db_path: Path) -> None:
     conn = sqlite3.connect(db_path, timeout=15.0, isolation_level=None)
     try:
@@ -621,6 +626,12 @@ def _init_db(db_path: Path) -> None:
             if 'auto_heal' not in up_cols:
                 try:
                     conn.execute('ALTER TABLE uploaded_files ADD COLUMN auto_heal INTEGER NOT NULL DEFAULT 0')
+                except sqlite3.OperationalError as exc:
+                    if 'duplicate column name' not in str(exc).lower():
+                        raise
+            if 'formula_cells' not in up_cols:
+                try:
+                    conn.execute('ALTER TABLE uploaded_files ADD COLUMN formula_cells INTEGER NOT NULL DEFAULT 0')
                 except sqlite3.OperationalError as exc:
                     if 'duplicate column name' not in str(exc).lower():
                         raise
@@ -684,7 +695,7 @@ class MergePreviewReq(BaseModel):
 class DedupeRemovePreviewReq(BaseModel):
     source_file_id: int
     key: str
-    selected_columns: str = ''
+    selected_columns: str | list[str] = ''
     threshold: float = 0.85
     fold_diacritics: bool = True
     keep: dict[str, dict[str, Any]]
@@ -1092,18 +1103,19 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=f'File không hợp lệ: {exc}')
         detected_header_row = int(snap.get('header_row', 1) or 1)
         detected_auto_heal = int(bool(snap.get('auto_healed')))
+        detected_formula_cells = _formula_cells_count(snap)
         conn = db_conn()
         try:
             cur = conn.execute(
                 """
-                INSERT INTO uploaded_files (user_id, orig_name, stored_path, sha256, sheets_json, headers_json, row_count, created_at, header_row, auto_heal)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO uploaded_files (user_id, orig_name, stored_path, sha256, sheets_json, headers_json, row_count, created_at, header_row, auto_heal, formula_cells)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     user['id'], orig_name, str(dest), file_sha,
                     json.dumps(snap.get('sheets', []), ensure_ascii=False),
                     json.dumps(snap.get('headers', []), ensure_ascii=False),
-                    len(snap.get('data', [])), _now_iso(), detected_header_row, detected_auto_heal,
+                    len(snap.get('data', [])), _now_iso(), detected_header_row, detected_auto_heal, detected_formula_cells,
                 ),
             )
             file_id = cur.lastrowid
@@ -1114,7 +1126,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             'id': file_id, 'orig_name': orig_name, 'sha256': file_sha,
             'sheets': snap.get('sheets', []), 'headers': snap.get('headers', []),
             'row_count': len(snap.get('data', [])), 'header_row': detected_header_row,
-            'auto_heal': bool(detected_auto_heal),
+            'auto_heal': bool(detected_auto_heal), 'formula_cells': detected_formula_cells,
         }
 
     @api.get('/api/files')
@@ -1122,7 +1134,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         conn = db_conn()
         try:
             rows = conn.execute(
-                'SELECT id, orig_name, sha256, sheets_json, headers_json, row_count, header_row, auto_heal, created_at '
+                'SELECT id, orig_name, sha256, sheets_json, headers_json, row_count, header_row, auto_heal, formula_cells, created_at '
                 'FROM uploaded_files WHERE user_id = ? ORDER BY id DESC',
                 (user['id'],),
             ).fetchall()
@@ -1135,7 +1147,8 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                     'sheets': json.loads(r['sheets_json']),
                     'headers': json.loads(r['headers_json']),
                     'row_count': r['row_count'], 'header_row': int(r['header_row'] or 1),
-                    'auto_heal': bool(r['auto_heal']), 'created_at': r['created_at'],
+                    'auto_heal': bool(r['auto_heal']), 'formula_cells': int(r['formula_cells'] or 0),
+                    'created_at': r['created_at'],
                 }
                 for r in rows
             ]
@@ -1172,6 +1185,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             'header_row': int(snap.get('header_row', hrow) or hrow),
             'row_count': len(snap.get('data', [])),
             'headers': list(snap.get('headers', [])),
+            'formula_cells': _formula_cells_count(snap),
             'sample_rows': sample_rows,
         }
 

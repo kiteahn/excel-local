@@ -291,6 +291,8 @@ def run() -> None:
                 dl9_xlsx = client.get(f'/api/runs/{r9_sq}/download?format=xlsx')
                 ok('RD-11 scan handles cached formula workbook safely & catches real #N/A in so_quy',
                    pv9['stats']['source_rows'] == 1 and pv9['stats']['error_cells'] == 0
+                   and uploaded['loi-cong-thuc-mau.xlsx']['formula_cells'] == 1
+                   and uploaded['05_kho_hang_xuat_ban.csv']['formula_cells'] == 0
                    and pv9_sq['stats']['error_cells'] == 1
                    and pv9_sq['stats']['issues_total'] == 42
                    and '#N/A' in dl9_csv.content.decode('utf-8-sig')

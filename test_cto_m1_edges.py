@@ -199,4 +199,51 @@ with tempfile.TemporaryDirectory() as td:
     ok('E-23 scan CSV mid-write failure leaves output directory empty',
        raised_csv and (not csv_out.exists() or list(csv_out.iterdir()) == []))
 
+    # E-24: selected_columns as list[str] preserves column names containing ',' or ';'
+    # across validate_plan, scan, split, dedupe, dedupe_remove, verify, and filter.
+    comma_hdrs = ['Mã', 'Địa chỉ, Phường', 'Ghi chú; Nội bộ', 'Điểm']
+    comma_src = base / 'comma_headers.csv'
+    comma_ref = base / 'comma_headers_ref.csv'
+    for p, rows_c in (
+        (comma_src, [
+            ['A01', '12 Lê Lợi, P.1', 'Ưu tiên; gấp', '8'],
+            ['A02', '12 Lê Lợi, P.1', 'Ưu tiên; gấp', '9'],
+            ['A01b', '12 Lê Lợi, P.1', 'Ưu tiên; gấp', '8'],
+        ]),
+        (comma_ref, [
+            ['A01', '12 Lê Lợi, P.1', 'Ưu tiên; gấp', '8'],
+            ['A02', '12 Lê Lợi, P.1', 'Ưu tiên; gấp', '10'],
+            ['A01b', '12 Lê Lợi, P.1', 'Ưu tiên; gấp', '8'],
+        ]),
+    ):
+        with open(p, 'w', encoding='utf-8-sig', newline='') as fh:
+            w = app.csv.writer(fh)
+            w.writerow(comma_hdrs)
+            w.writerows(rows_c)
+    cs_snap = app.inspect_file(comma_src)
+    cr_snap = app.inspect_file(comma_ref)
+    sel_list = ['Địa chỉ, Phường', 'Ghi chú; Nội bộ']
+    c_out = base / 'comma_out'
+    p_scan = app.preview_plan(cs_snap, None, {'action': 'scan', 'key': 'Mã', 'selected_columns': sel_list}, output_dir=c_out)
+    r_scan = app.execute(cs_snap, None, {'action': 'scan', 'key': 'Mã', 'selected_columns': sel_list}, output_dir=c_out, approval_token=p_scan['approval_token'])
+    p_ver = app.preview_plan(cs_snap, cr_snap, {'action': 'verify', 'key': 'Mã', 'ref_key': 'Mã', 'selected_columns': sel_list}, output_dir=c_out)
+    r_ver = app.execute(cs_snap, cr_snap, {'action': 'verify', 'key': 'Mã', 'ref_key': 'Mã', 'selected_columns': sel_list}, output_dir=c_out, approval_token=p_ver['approval_token'])
+    p_flt = app.preview_plan(cs_snap, None, {'action': 'filter', 'key': 'Điểm', 'value': '8', 'selected_columns': sel_list}, output_dir=c_out)
+    r_flt = app.execute(cs_snap, None, {'action': 'filter', 'key': 'Điểm', 'value': '8', 'selected_columns': sel_list}, output_dir=c_out, approval_token=p_flt['approval_token'])
+    p_spl = app.preview_plan(cs_snap, None, {'action': 'split', 'key': 'Điểm', 'selected_columns': ['Mã', 'Địa chỉ, Phường']}, output_dir=c_out)
+    r_spl = app.execute(cs_snap, None, {'action': 'split', 'key': 'Điểm', 'selected_columns': ['Mã', 'Địa chỉ, Phường']}, output_dir=c_out, approval_token=p_spl['approval_token'])
+    p_dd = app.preview_plan(cs_snap, None, {'action': 'dedupe', 'key': 'Địa chỉ, Phường', 'selected_columns': ['Ghi chú; Nội bộ'], 'threshold': 0.85, 'fold_diacritics': True}, output_dir=c_out)
+    dd_res = app.run_dedupe(cs_snap, p_dd['plan'])
+    keep_dd = {dd_res['groups'][0]['group']: {'rows': list(dd_res['groups'][0]['rows']), 'keep': dd_res['groups'][0]['rows'][0]}}
+    p_dr = app.preview_dedupe_remove(comma_src, {'action': 'dedupe_remove', 'key': 'Địa chỉ, Phường', 'selected_columns': ['Ghi chú; Nội bộ'], 'threshold': 0.85, 'fold_diacritics': True, 'keep': keep_dd}, output_dir=c_out, allow_com=False)
+    r_dr = app.execute_dedupe_remove(comma_src, {'action': 'dedupe_remove', 'key': 'Địa chỉ, Phường', 'selected_columns': ['Ghi chú; Nội bộ'], 'threshold': 0.85, 'fold_diacritics': True, 'keep': keep_dd}, approval_token=p_dr['token'], output_dir=c_out, allow_com=False)
+    flt_snap = app.inspect_file(Path(r_flt['output']))
+    ok('E-24 selected_columns list[str] preserves comma/semicolon headers across scan/verify/filter/split/dedupe/dedupe_remove',
+       isinstance(p_scan['plan']['selected_columns'], list) and p_scan['plan']['selected_columns'] == sel_list
+       and r_scan['stats']['checked_columns'] == 2
+       and r_ver['stats']['compared_columns'] == 2 and r_ver['stats']['matched_rows'] == 3
+       and flt_snap['headers'] == sel_list
+       and len(r_spl['files']) == 2
+       and r_dr['rows_removed'] == 2 and r_dr['source_unchanged'] is True)
+
 print(f'\nAll {PASS} CTO M1 edge checks passed.')

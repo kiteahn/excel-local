@@ -179,16 +179,18 @@ def preflight(path, lenient=False):
             target = target.lstrip('/') if target.startswith('/') else 'xl/' + target
             xml = read_xml(archive, target)
             formats = {}
+            formula_cells = 0
             for cell in xml.findall('.//s:sheetData/s:row/s:c', NS):
                 formula = cell.find('s:f', NS)
                 if formula is not None:
+                    formula_cells += 1
                     formula_preflight(formula.text or '', lenient=lenient)
                     if formula.get('t') in ('dataTable',):
                         raise ValueError('V1 chưa hỗ trợ công thức data table.')
                 style = int(cell.get('s', 0))
                 if style < len(style_codes) and style_codes[style] != 'General':
                     formats[cell.get('r')] = style_codes[style]
-            sheets[sheet.get('name')] = {'formats': formats}
+            sheets[sheet.get('name')] = {'formats': formats, 'formula_cells': formula_cells}
         return {'sheets': sheets}
 
 
@@ -761,7 +763,7 @@ def _rust_verify_report(source, reference, plan, approval_token, csv_target, req
     binary = _rust_core_path()
     if not binary.exists():
         return None, 'python-fallback'
-    compare = [c.strip() for c in str(plan.get('selected_columns', '')).split(',') if c.strip()]
+    compare = _parse_selected_columns(plan.get('selected_columns'), source.get('headers'))
     request = {
         'protocol_version': 1, 'request_id': str(request_id), 'action': 'verify_csv',
         'params': {
@@ -914,15 +916,44 @@ AGG_TO_LABEL = {'sum': 'Tổng', 'avg': 'Trung bình', 'count': 'Đếm dòng', 
 LABEL_TO_AGG = {v: k for k, v in AGG_TO_LABEL.items()}
 
 
+def _parse_selected_columns(raw, headers=None):
+    """Parse selected_columns from either list[str] (preserves commas/semicolons) or delimited str."""
+    if not raw:
+        return []
+    if isinstance(raw, list):
+        return [str(c).strip() for c in raw if isinstance(c, str) and str(c).strip()]
+    text = str(raw).strip()
+    if not text:
+        return []
+    if headers and text in headers:
+        return [text]
+    return [c.strip() for c in re.split(r'[,;\n]', text) if c.strip()]
+
+
+def _pack_selected_columns(cols):
+    """Return list[str] when any column contains a delimiter; otherwise comma-joined str."""
+    clean = [str(c) for c in cols if c]
+    if any((',' in c or ';' in c or '\n' in c) for c in clean):
+        return clean
+    return ', '.join(clean)
+
+
 def validate_plan(plan, source, reference=None, allow_clarify=False):
     allowed = {'action', 'key', 'value', 'ref_key', 'ref_value', 'message', 'lenient_numbers', 'allow_dates', 'provider', 'clean_output', 'engine_used', 'condition', 'selected_columns', 'agg', 'threshold', 'fold_diacritics', 'keep'}
     if not isinstance(plan, dict) or set(plan) - allowed:
         raise ValueError('Kế hoạch chứa trường không được phép.')
-    for k in ('action', 'key', 'value', 'ref_key', 'ref_value', 'message', 'engine_used', 'condition', 'selected_columns'):
+    for k in ('action', 'key', 'value', 'ref_key', 'ref_value', 'message', 'engine_used', 'condition'):
         if k in plan:
             val = plan.get(k, '')
             if not isinstance(val, str) or len(val) > 2000:
                 raise ValueError(f'Tham số kế hoạch {k} phải là chuỗi ngắn.')
+    if 'selected_columns' in plan:
+        sel_val = plan.get('selected_columns', '')
+        if isinstance(sel_val, list):
+            if len(sel_val) > 200 or any(not isinstance(x, str) or len(x) > 500 for x in sel_val) or sum(len(x) for x in sel_val) > 4000:
+                raise ValueError('Tham số kế hoạch selected_columns chứa danh sách không hợp lệ.')
+        elif not isinstance(sel_val, str) or len(sel_val) > 2000:
+            raise ValueError('Tham số kế hoạch selected_columns phải là chuỗi ngắn hoặc danh sách tên cột.')
     action = plan.get('action')
     if action not in ('lookup', 'summary', 'clean', 'filter', 'verify', 'clarify', 'scan', 'split', 'dedupe', 'dedupe_remove'):
         raise ValueError('Thao tác ngoài danh sách được phép.')
@@ -944,8 +975,7 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
                     return {'action': 'clarify', 'key': '', 'value': '', 'ref_key': '', 'ref_value': '', 'message': f'Không tìm thấy cột khóa "{raw_key}" trong bảng nguồn để quét trùng.'}
                 else:
                     raise ValueError(f'Cột khóa quét "{raw_key}" không tồn tại trong nguồn.')
-        raw_sel = plan.get('selected_columns') or ''
-        candidates = [c.strip() for c in re.split(r'[,;\n]', str(raw_sel)) if c.strip()]
+        candidates = _parse_selected_columns(plan.get('selected_columns'), source['headers'])
         resolved = []
         for cand in candidates:
             matched = cand if cand in source['headers'] else ai_client.fuzzy_match_column(cand, source['headers'])
@@ -953,7 +983,7 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
                 raise ValueError(f'Cột quét "{cand}" không tồn tại trong nguồn.')
             if matched != plan.get('key') and matched not in resolved:
                 resolved.append(matched)
-        plan['selected_columns'] = ', '.join(resolved)
+        plan['selected_columns'] = _pack_selected_columns(resolved)
         if not plan.get('key') and not resolved:
             if allow_clarify:
                 return {'action': 'clarify', 'key': '', 'value': '', 'ref_key': '', 'ref_value': '', 'message': 'Quét chất lượng cần ít nhất một cột khóa (để tìm trùng) hoặc một cột cần kiểm tra ô trống/lỗi. Hãy chọn cột trước khi quét.'}
@@ -977,8 +1007,7 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
                 return {'action': 'clarify', 'key': '', 'value': '', 'ref_key': '', 'ref_value': '', 'message': f'Không tìm thấy cột tách "{raw_key}" trong bảng nguồn. Vui lòng kiểm tra lại tên cột.'}
             else:
                 raise ValueError(f'Cột tách "{raw_key}" không tồn tại trong nguồn.')
-        raw_sel = plan.get('selected_columns') or ''
-        candidates = [c.strip() for c in re.split(r'[,;\n]', str(raw_sel)) if c.strip()]
+        candidates = _parse_selected_columns(plan.get('selected_columns'), source['headers'])
         resolved = []
         for cand in candidates:
             matched = cand if cand in source['headers'] else ai_client.fuzzy_match_column(cand, source['headers'])
@@ -986,7 +1015,7 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
                 raise ValueError(f'Cột xuất "{cand}" không tồn tại trong nguồn.')
             if matched not in resolved:
                 resolved.append(matched)
-        plan['selected_columns'] = ', '.join(resolved)
+        plan['selected_columns'] = _pack_selected_columns(resolved)
         plan['value'] = ''
         plan['ref_value'] = ''
         return plan
@@ -1009,8 +1038,7 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
                 return {'action': 'clarify', 'key': '', 'value': '', 'ref_key': '', 'ref_value': '', 'message': f'Không tìm thấy cột so sánh "{raw_key}" trong bảng nguồn.'}
             else:
                 raise ValueError(f'Cột so sánh "{raw_key}" không tồn tại trong nguồn.')
-        raw_sel = plan.get('selected_columns') or ''
-        candidates = [c.strip() for c in re.split(r'[,;\n]', str(raw_sel)) if c.strip()]
+        candidates = _parse_selected_columns(plan.get('selected_columns'), source['headers'])
         resolved = []
         for cand in candidates:
             matched = cand if cand in source['headers'] else ai_client.fuzzy_match_column(cand, source['headers'])
@@ -1018,7 +1046,7 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
                 raise ValueError(f'Cột so sánh "{cand}" không tồn tại trong nguồn.')
             if matched != plan.get('key') and matched not in resolved:
                 resolved.append(matched)
-        plan['selected_columns'] = ', '.join(resolved)
+        plan['selected_columns'] = _pack_selected_columns(resolved)
         thr = plan.get('threshold', 0.85)
         if isinstance(thr, bool) or not isinstance(thr, (int, float)) or not math.isfinite(thr) or not (0.70 <= float(thr) <= 1.00):
             raise ValueError('Ngưỡng tương đồng (threshold) phải là một số từ 0.70 đến 1.00.')
@@ -1062,7 +1090,7 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
         plan['ref_value'] = ''
         return plan
     if action == 'summary' and (',' in str(plan.get('key') or '')
-                                or str(plan.get('selected_columns') or '').strip()
+                                or bool(_parse_selected_columns(plan.get('selected_columns'), source['headers']))
                                 or plan.get('agg') in ('count', 'min', 'max')):
         # F3 extended summary: multi-column group-by, extra value
         # columns, or the new aggregations. Resolves every column
@@ -1094,7 +1122,7 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
                         return {'action': 'clarify', 'key': plan.get('key', ''), 'value': '', 'ref_key': '', 'ref_value': '', 'message': f'Không tìm thấy cột cần cộng "{raw_value}" trong nguồn.'}
                     raise ValueError(f'Cột cần cộng "{raw_value}" không tồn tại trong nguồn.')
                 value_cols.append(matched)
-            extra_raw = [c.strip() for c in re.split(r'[,;\n]', str(plan.get('selected_columns') or '')) if c.strip()]
+            extra_raw = _parse_selected_columns(plan.get('selected_columns'), source['headers'])
             for cand in extra_raw:
                 matched = cand if cand in source['headers'] else ai_client.fuzzy_match_column(cand, source['headers'])
                 if matched not in source['headers']:
@@ -1104,7 +1132,7 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
             if not value_cols:
                 raise ValueError('Tổng hợp cần ít nhất một cột giá trị.')
             plan['value'] = value_cols[0]
-            plan['selected_columns'] = ', '.join(value_cols[1:])
+            plan['selected_columns'] = _pack_selected_columns(value_cols[1:])
         else:
             plan['selected_columns'] = ''
         plan['key'] = ', '.join(group_cols)
@@ -1161,7 +1189,7 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
             plan['value'] = '*'
         sel = plan.get('selected_columns') or plan.get('ref_key')
         if sel:
-            raw_candidates = [c.strip() for c in re.split(r'[,;\n]', str(sel)) if c.strip()]
+            raw_candidates = _parse_selected_columns(sel, source['headers'])
             resolved = []
             unresolved = []
             for c in raw_candidates:
@@ -1177,8 +1205,8 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
                 # errors, so selected columns are held to the same rule.
                 raise ValueError(f'Cột trích xuất "{unresolved[0]}" không tồn tại trong nguồn.')
             if resolved:
-                plan['selected_columns'] = ', '.join(resolved)
-                plan['ref_key'] = plan['selected_columns']
+                plan['selected_columns'] = _pack_selected_columns(resolved)
+                plan['ref_key'] = ', '.join(resolved)[:2000]
         return plan
     if action == 'summary':
         if plan.get('value') not in source['headers']:
@@ -1228,8 +1256,7 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
                 return {'action': 'clarify', 'key': plan.get('key', ''), 'value': '', 'ref_key': '', 'ref_value': '', 'message': f'Không tìm thấy cột khóa "{plan.get("ref_key")}" trong file đối chiếu.'}
             else:
                 raise ValueError(f'Cột khóa "{plan.get("ref_key")}" không tồn tại trong file đối chiếu.')
-        raw_sel = plan.get('selected_columns') or ''
-        candidates = [c.strip() for c in re.split(r'[,;\n]', str(raw_sel)) if c.strip()]
+        candidates = _parse_selected_columns(plan.get('selected_columns'), source['headers'])
         if not candidates:
             if allow_clarify:
                 return {'action': 'clarify', 'key': plan.get('key', ''), 'value': '', 'ref_key': plan.get('ref_key', ''), 'ref_value': '', 'message': 'Chưa chọn cột cần kiểm chứng. Hãy liệt kê các cột cần so (có cùng tên ở cả hai file), ngăn cách bằng dấu phẩy.'}
@@ -1244,7 +1271,7 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
                 resolved.append(src_match)
         if not resolved:
             raise ValueError('Không còn cột nào để kiểm chứng ngoài cột khóa.')
-        plan['selected_columns'] = ', '.join(resolved)
+        plan['selected_columns'] = _pack_selected_columns(resolved)
         plan['value'] = ''
         plan['ref_value'] = ''
     return plan
@@ -1287,7 +1314,7 @@ def run_verify(source, reference, plan):
     allow_dates = bool(plan.get('allow_dates', False))
     key_col = source['headers'].index(plan['key'])
     ref_key_col = reference['headers'].index(plan['ref_key'])
-    compare = [c.strip() for c in str(plan.get('selected_columns', '')).split(',') if c.strip()]
+    compare = _parse_selected_columns(plan.get('selected_columns'), source['headers'])
     src_keys = normalized_keys(source, key_col, allow_dates=allow_dates)
     ref_keys = normalized_keys(reference, ref_key_col, allow_dates=allow_dates)
     ref_index = {}
@@ -1558,7 +1585,7 @@ def run_scan(source, plan):
     allow_dates = bool(plan.get('allow_dates', False))
     key_name = plan.get('key') or ''
     key_col = source['headers'].index(key_name) if key_name else None
-    checked = [c.strip() for c in str(plan.get('selected_columns', '')).split(',') if c.strip()]
+    checked = _parse_selected_columns(plan.get('selected_columns'), source['headers'])
     checked_idx = {c: source['headers'].index(c) for c in checked}
 
     def disp(value):
@@ -1693,7 +1720,7 @@ def run_dedupe(source, plan):
     """
     threshold = float(plan.get('threshold', DEDUPE_DEFAULT_THRESHOLD))
     fold = bool(plan.get('fold_diacritics', True))
-    compare_cols = [plan['key']] + [c.strip() for c in str(plan.get('selected_columns') or '').split(',') if c.strip()]
+    compare_cols = [plan['key']] + _parse_selected_columns(plan.get('selected_columns'), source['headers'])
     compare_idx = [source['headers'].index(c) for c in compare_cols]
     data = source['data']
 
@@ -2035,7 +2062,7 @@ def _prepare_summary_ext(source, plan, rows, keys, stats, helper, lenient_nums, 
     agg = plan.get('agg', 'sum')
     value_cols = []
     if agg != 'count':
-        value_cols = [plan['value']] + [c.strip() for c in str(plan.get('selected_columns') or '').split(',') if c.strip()]
+        value_cols = [plan['value']] + _parse_selected_columns(plan.get('selected_columns'), source['headers'])
     if len(value_cols) > 24:
         raise ValueError('Tổng hợp tối đa 24 cột giá trị trong một lần chạy.')
     value_idx = [source['headers'].index(c) for c in value_cols]
@@ -2085,7 +2112,7 @@ def _prepare_summary(source, plan, rows, keys, stats, helper, lenient_nums, dot_
     """Summary branch of prepare_sheets: group rows by the normalized
     key, build the helper value table and the COUNT/SUM|AVERAGE
     formulas with independently computed expectations."""
-    if ',' in str(plan.get('key') or '') or str(plan.get('selected_columns') or '').strip() \
+    if ',' in str(plan.get('key') or '') or bool(_parse_selected_columns(plan.get('selected_columns'), source['headers'])) \
             or plan.get('agg') in ('count', 'min', 'max'):
         return _prepare_summary_ext(source, plan, rows, keys, stats, helper, lenient_nums, dot_thousands)
     formulas = []
@@ -2190,7 +2217,7 @@ def _prepare_filter(source, plan, rows, stats, key_col):
     sel = plan.get('selected_columns') or plan.get('ref_key')
     selected_cols = []
     if sel:
-        raw_cands = [c.strip() for c in re.split(r'[,;\n]', str(sel)) if c.strip()]
+        raw_cands = _parse_selected_columns(sel, source['headers'])
         for c in raw_cands:
             mc = c if c in source['headers'] else ai_client.fuzzy_match_column(c, source['headers'])
             if mc in source['headers'] and mc not in selected_cols:
@@ -2777,9 +2804,15 @@ def _verify_dedupe_output(output_path, snapshot, groups, keep, source_hash_befor
     problems; empty means pass."""
     problems = []
     try:
-        written = load_csv(Path(output_path))
+        # Read back with standard csv.reader (matching execute_dedupe_remove's
+        # csv.writer) rather than re-sniffing, so 1-col cells containing ';'
+        # are never mis-split on output verification.
+        with open(Path(output_path), encoding='utf-8-sig', newline='') as fh:
+            written = list(csv.reader(fh))
     except Exception as exc:
         return [f'Không đọc lại được file kết quả: {exc}']
+    if not written or list(written[0]) != list(snapshot['headers']):
+        problems.append('Dòng tiêu đề file kết quả không khớp bảng nguồn.')
     header_row = snapshot['header_row']
     data = snapshot['data']
     file_row = lambda i: header_row + 1 + i  # noqa: E731 — F6 numbering (§7.5)
@@ -2935,8 +2968,8 @@ def save_template(name, plan):
         raise ValueError('Chỉ lưu được mẫu từ một kế hoạch thao tác hoàn chỉnh.')
     clean = {}
     for field in _TEMPLATE_FIELDS:
-        if field in plan and isinstance(plan[field], (str, bool, int, float)) or field in plan and plan[field] is None:
-            clean[field] = plan[field]
+        if field in plan and (isinstance(plan[field], (str, bool, int, float)) or plan[field] is None or (field == 'selected_columns' and isinstance(plan[field], list) and all(isinstance(x, str) for x in plan[field]))):
+            clean[field] = list(plan[field]) if isinstance(plan[field], list) else plan[field]
     record = {'plan': clean, 'action': clean.get('action', ''),
               'saved_at': datetime.datetime.now().isoformat(timespec='seconds')}
     store = load_templates()
@@ -3284,7 +3317,7 @@ def _execute_impl(source, reference, plan, export_pdf=False, output_dir=OUTPUT, 
         # result that looks finished. The temp dir is removed on error.
         tmp_subdir = output_dir / (basename + f'.tmp-{token}')
         planned = plan_split_groups(source, plan)
-        sel = [c.strip() for c in str(plan.get('selected_columns') or '').split(',') if c.strip()]
+        sel = _parse_selected_columns(plan.get('selected_columns'), source['headers'])
         out_headers = sel if sel else list(source['headers'])
         out_idx = [source['headers'].index(c) for c in out_headers]
         manifest = []

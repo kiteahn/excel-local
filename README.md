@@ -1,8 +1,8 @@
-# Excel Local Lazy (v2.2)
+# Excel Local Lazy (v2.3)
 
 Ứng dụng Windows xử lý bảng tính cục bộ theo hướng **Web-first Local Product** trên một lõi Python duy nhất ([app.py](app.py)):
 
-- **Local Workspace Server — Giao diện chính (`Mo-Web-App.cmd` / `local_server.py` + `web_ui.html`):** máy chủ web cục bộ FastAPI + SQLite + xác thực `scrypt` + cô lập tài khoản, chạy chế độ **headless (`allow_com=False`)** không phụ thuộc Excel COM, có trình dựng kế hoạch trực quan hỗ trợ cả khóa ghép cặp `F1`/`F3` (không cần gõ JSON), tải nhiều tệp bằng chọn hoặc kéo thả (`Chọn tất cả` cho Batch/Merge), xem mẫu bảng theo sheet (`GET /api/files/{id}/sample`) và xem nhanh kết quả đã xuất ngay trong trình duyệt (`output_preview`), tùy chọn đọc số VN linh hoạt (`8,5`, `500.000 đ`) / khóa ngày tháng đồng bộ Desktop, chọn chế độ AI cục bộ (Heuristic 0ms hoặc Ollama Local `127.0.0.1:11435`), vòng phản hồi sửa nhãn AI (`Flywheel`), lọc lịch sử/nạp lại kế hoạch, xuất/nhập Template JSON, xuất CSV/`?format=xlsx`/PDF an toàn và quản lý qua `server.ps1`.
+- **Local Workspace Server — Giao diện chính (`Mo-Web-App.cmd` / `local_server.py` + `web_ui.html`):** máy chủ web cục bộ FastAPI + SQLite + xác thực `scrypt` + cô lập tài khoản, chạy chế độ **headless (`allow_com=False`)** không phụ thuộc Excel COM, có trình dựng kế hoạch trực quan hỗ trợ cả khóa ghép cặp `F1`/`F3` và danh sách `selected_columns` an toàn với tên cột chứa `,`/`;` (không cần gõ JSON), chuẩn hóa Unicode NFC đồng bộ Python–Rust khi đối chiếu tiêu đề, cảnh báo số lượng ô công thức dùng giá trị đã lưu (`formula_cells`), kiểm chứng đầu ra xóa trùng CSV đúng dialect, tải nhiều tệp bằng chọn hoặc kéo thả (`Chọn tất cả` cho Batch/Merge), xem mẫu bảng theo sheet (`GET /api/files/{id}/sample`) và xem nhanh kết quả đã xuất ngay trong trình duyệt (`output_preview`), tùy chọn đọc số VN linh hoạt (`8,5`, `500.000 đ`) / khóa ngày tháng đồng bộ Desktop, chọn chế độ AI cục bộ (Heuristic 0ms hoặc Ollama Local `127.0.0.1:11435`), vòng phản hồi sửa nhãn AI (`Flywheel`), lọc lịch sử/nạp lại kế hoạch, xuất/nhập Template JSON, xuất CSV/`?format=xlsx`/PDF an toàn và quản lý qua `server.ps1`.
 - **Desktop GUI/CLI — Chế độ bảo trì (`app.py`, 100% Python Standard Library):** giao diện Tk + đối soát độc lập bằng native Microsoft Excel Desktop (COM) dành cho các ca cần Excel Desktop tính lại công thức gốc.
 - **Rust sidecar tùy chọn (`rust-core/`):** tăng tốc kiểm chứng đối chiếu CSV (`verify_csv`); nhánh thử nghiệm port 1:1 `rust-app/` tạm đóng băng để tập trung nguồn lực vào 1 lõi duy nhất.
 
@@ -119,13 +119,14 @@ Máy đã kiểm tra: RAM khoảng 16 GB, i5-12450H, RTX 2050 VRAM 4 GB, Excel M
 Danh sách các suite offline (không cần Excel, 100% stdlib) được quản lý tập trung tại `tests_offline.txt` và dùng chung cho cả `run_all_tests.ps1` lẫn `.github/workflows/tests.yml`:
 
 ```powershell
-powershell -NoProfile -File .\run_all_tests.ps1 -SkipExcel -SkipBenchmark  # 52 suite: 47 offline + secret_scan --working-tree + 2 Windows DPAPI + test_local_server.py + test_server_ps1.ps1
+powershell -NoProfile -File .\run_all_tests.ps1 -SkipExcel -SkipBenchmark  # 53 suite: 47 offline + secret_scan --working-tree + 2 Windows DPAPI + test_local_server.py + test_real_data_headless.py + test_server_ps1.ps1
 powershell -NoProfile -File .\run_all_tests.ps1                            # Chạy đủ cả Nhóm 3 (Excel Desktop COM + GUI), kiểm tra examples/ sạch và Excel mồ côi
 powershell -NoProfile -File .\run_all_tests.ps1 -Only local_server         # Chạy chọn lọc theo tên suite hoặc nhóm
-python -X utf8 test_local_server.py                                        # 93 check tích hợp & bảo mật Local Server (auth, IDOR, F1/F3/F2a/F2b/F4/F6/F6b, sample, output_preview, Ollama mode, templates JSON, PDF, XLSX, claim fencing, cache SHA-256, web_ui.html)
+python -X utf8 test_local_server.py                                        # 96 check tích hợp & bảo mật Local Server (auth, IDOR, F1/F3/F2a/F2b/F4/F6/F6b, sample, output_preview, formula_cells, selected_columns list[str], Ollama mode, templates JSON, PDF, XLSX, claim fencing, cache SHA-256, web_ui.html)
+python -X utf8 test_real_data_headless.py                                  # 16 check end-to-end headless trên toàn bộ 21 tệp examples/ (52/52 CURATED kế hoạch, 0 COM, SHA-256 nguyên vẹn)
 powershell -NoProfile -File .\test_server_ps1.ps1                          # 7 check tự động cho server.ps1 (status/start/backup/cleanup/stop trên cổng tạm)
 python -X utf8 qa/server_soak.py                                           # Kiểm thử tải/đồng thời Local Server (CSV 20k dòng, XLSX 10k dòng, batch 25 file, 4 luồng, phục hồi crash)
-python -X utf8 test_cto_m1_edges.py                                        # 23 check điều kiện biên M1 + ghi nguyên tử CSV/JSON (verify/scan/dedupe/split)
+python -X utf8 test_cto_m1_edges.py                                        # 24 check điều kiện biên M1 + ghi nguyên tử CSV/JSON & selected_columns chứa ,/;
 python -X utf8 secret_scan.py --working-tree                               # Quét mẫu bí mật cây làm việc (chạy không tham số để quét cả lịch sử git)
 ```
 
@@ -140,7 +141,7 @@ Q6 tách tiếp phần dễ bảo trì mà không đổi hành vi: `_filter_plan
 `.github/workflows/tests.yml` gồm 2 job chạy trên cả `windows-latest` và `ubuntu-latest` (không dùng Excel, không gọi cloud, không dùng khóa thật):
 
 - **`offline`:** chạy toàn bộ **47 suite offline** từ `tests_offline.txt` (chỉ Python stdlib); trên Windows chạy thêm `test_router.py` và `test_security_privacy.py`.
-- **`local-server`:** cài `fonts-dejavu-core` (trên Ubuntu) + `requirements-server.txt` và chạy `test_local_server.py` (93 check).
+- **`local-server`:** cài `fonts-dejavu-core` (trên Ubuntu) + `requirements-server.txt` và chạy `test_local_server.py` (96 check).
 
 Các test cần Excel Desktop/GUI chỉ chạy cục bộ qua `run_all_tests.ps1` trên Windows có Microsoft Excel.
 
@@ -168,4 +169,4 @@ python -X utf8 app.py --source "examples/ho-so-mau.xlsx" --reference "examples/d
 
 Sau khi kiểm tra JSON, lưu đúng đối tượng `preview.plan` thành `plan.json`. Chạy lại cùng nguồn/sheet/hàng tiêu đề và tùy chọn PDF, dùng `--plan plan.json --approve TOKEN`, với TOKEN là `preview.approval_token` đã xem. Thay đổi bất kỳ thành phần được chấp nhận sẽ bị từ chối và cần xem trước lại. `--ref-header-row` hỗ trợ hàng tiêu đề riêng cho danh mục.
 
-Khởi động nhanh Web Workspace bằng `Mo-Web-App.cmd` (hoặc `powershell -NoProfile -File .\server.ps1 start`), hoặc mở Desktop GUI bằng `start.cmd` / `python app.py` để sử dụng **v2.2**.
+Khởi động nhanh Web Workspace bằng `Mo-Web-App.cmd` (hoặc `powershell -NoProfile -File .\server.ps1 start`), hoặc mở Desktop GUI bằng `start.cmd` / `python app.py` để sử dụng **v2.3**.

@@ -2652,6 +2652,74 @@ def run():
            and (mh_det.get('report') or {}).get('preservation', {}).get('unchanged') is True
            and len(mh_det.get('output_preview') or []) >= 2)
 
+        # 59. S-90: selected_columns as list[str] preserves commas/semicolons over HTTP preview/execute & dedupe-remove
+        semi_csv = (
+            '\ufeffMa;"Địa chỉ, Phường";"Ghi chú; Nội bộ"\n'
+            'A1;"12 Lê Lợi, P.1";"Ưu tiên; gấp"\n'
+            'A2;"12 Lê Lợi, P.1";"Ưu tiên; gấp"\n'
+        ).encode('utf-8')
+        up_90 = client.post('/api/files/upload', files={'file': ('semi_comma_hdrs.csv', semi_csv, 'text/csv')})
+        assert up_90.status_code == 200, up_90.text
+        f90_id = up_90.json()['id']
+        sel_90 = ['Địa chỉ, Phường', 'Ghi chú; Nội bộ']
+        pv_90 = client.post('/api/jobs/preview', json={
+            'source_file_id': f90_id,
+            'plan': {'action': 'scan', 'key': 'Ma', 'selected_columns': sel_90},
+            'prompt': 'Quét cột có dấu phẩy và chấm phẩy',
+        })
+        assert pv_90.status_code == 200, pv_90.text
+        ex_90 = client.post('/api/jobs/execute', json={
+            'run_id': pv_90.json()['run_id'],
+            'approval_token': pv_90.json()['approval_token'],
+        })
+        assert ex_90.status_code == 200, ex_90.text
+        pv_dd_90 = client.post('/api/jobs/preview', json={
+            'source_file_id': f90_id,
+            'plan': {'action': 'dedupe', 'key': 'Địa chỉ, Phường', 'selected_columns': ['Ghi chú; Nội bộ'], 'threshold': 0.85, 'fold_diacritics': True},
+        })
+        assert pv_dd_90.status_code == 200, pv_dd_90.text
+        ex_dd_90 = client.post('/api/jobs/execute', json={
+            'run_id': pv_dd_90.json()['run_id'],
+            'approval_token': pv_dd_90.json()['approval_token'],
+        })
+        assert ex_dd_90.status_code == 200, ex_dd_90.text
+        g90 = client.get(f"/api/runs/{pv_dd_90.json()['run_id']}").json()['report']['groups'][0]
+        pv_dr_90 = client.post('/api/jobs/dedupe-remove/preview', json={
+            'source_file_id': f90_id,
+            'key': 'Địa chỉ, Phường',
+            'selected_columns': ['Ghi chú; Nội bộ'],
+            'threshold': 0.85,
+            'fold_diacritics': True,
+            'keep': {g90['group']: {'rows': g90['rows'], 'keep': g90['rows'][0]}},
+        })
+        assert pv_dr_90.status_code == 200, pv_dr_90.text
+        ex_dr_90 = client.post('/api/jobs/execute', json={
+            'run_id': pv_dr_90.json()['run_id'],
+            'approval_token': pv_dr_90.json()['approval_token'],
+        })
+        assert ex_dr_90.status_code == 200, ex_dr_90.text
+        ok('S-90 selected_columns list[str] preserves comma/semicolon headers across upload/scan/dedupe-remove and UI exposes pbSelectedCols',
+           pv_90.json()['preview']['plan']['selected_columns'] == sel_90
+           and ex_90.json()['stats']['checked_columns'] == 2
+           and ex_dr_90.json()['stats']['rows_removed'] == 1
+           and 'pbSelectedCols' in ui_88)
+
+        # 60. S-91: Upload/list/sample report formula_cells count and UI contains cached-formula warning text
+        formula_wb = (ROOT / 'examples' / 'loi-cong-thuc-mau.xlsx').read_bytes()
+        up_91 = client.post('/api/files/upload', files={'file': ('loi_ct.xlsx', formula_wb)})
+        assert up_91.status_code == 200, up_91.text
+        f91_id = up_91.json()['id']
+        files_91 = client.get('/api/files').json()['files']
+        f91_entry = next((x for x in files_91 if x['id'] == f91_id), None)
+        f90_entry = next((x for x in files_91 if x['id'] == f90_id), None)
+        samp_91 = client.get(f'/api/files/{f91_id}/sample?limit=5').json()
+        ok('S-91 formula_cells counted across upload/list/sample and UI exposes cached-formula warning',
+           up_91.json()['formula_cells'] == 1
+           and f91_entry is not None and f91_entry['formula_cells'] == 1
+           and samp_91['formula_cells'] == 1
+           and f90_entry is not None and f90_entry['formula_cells'] == 0
+           and 'ô công thức (chỉ đọc giá trị đã lưu)' in ui_88)
+
     excel_app.WORK = orig_work
     print(f'\nAll {len(CHECKS)} local-server checks passed.')
 

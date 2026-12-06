@@ -231,7 +231,7 @@ class PrivacyGuard:
         """Restores original column names into the returned plan."""
         if not mapping or not isinstance(plan, dict):
             return plan
-        for k in ('key', 'value', 'ref_key', 'ref_value', 'selected_columns'):
+        for k in ('key', 'value', 'ref_key', 'ref_value'):
             val = plan.get(k)
             if not isinstance(val, str) or not val:
                 continue
@@ -242,6 +242,17 @@ class PrivacyGuard:
                     if alias in val:
                         val = val.replace(alias, orig)
                 plan[k] = val
+        sel = plan.get('selected_columns')
+        if isinstance(sel, list):
+            plan['selected_columns'] = [mapping.get(x, x) if isinstance(x, str) else x for x in sel]
+        elif isinstance(sel, str) and sel:
+            if sel in mapping:
+                plan['selected_columns'] = mapping[sel]
+            else:
+                for alias, orig in mapping.items():
+                    if alias in sel:
+                        sel = sel.replace(alias, orig)
+                plan['selected_columns'] = sel
         return plan
 
     @classmethod
@@ -596,13 +607,41 @@ def find_synonym_match(candidate: str, valid_columns: list[str] | tuple[str, ...
     return None
 
 
+def _nfc_lower(text: str) -> str:
+    return unicodedata.normalize('NFC', text).strip().lower()
+
+
+def _restore_plan_columns(plan: dict | None, src_restore: dict[str, str], ref_restore: dict[str, str]) -> dict | None:
+    if not isinstance(plan, dict):
+        return plan
+    act = plan.get('action')
+
+    def _restore_val(val, rmap):
+        if not isinstance(val, str) or not val:
+            return val
+        if val in rmap:
+            return rmap[val]
+        if ', ' in val:
+            return ', '.join(rmap.get(part, part) for part in val.split(', '))
+        return val
+
+    for field in ('key', 'value', 'selected_columns'):
+        if field in plan:
+            plan[field] = _restore_val(plan[field], src_restore)
+    if 'ref_key' in plan:
+        plan['ref_key'] = _restore_val(plan['ref_key'], src_restore if act == 'filter' else ref_restore)
+    if 'ref_value' in plan:
+        plan['ref_value'] = _restore_val(plan['ref_value'], ref_restore)
+    return plan
+
+
 def fuzzy_match_column(candidate, valid_columns):
     """Map candidate column name to the closest exact name in valid_columns with multi-layer resilience."""
     if not candidate or candidate in valid_columns:
         return candidate
-    cand_lower = candidate.strip().lower()
+    cand_lower = _nfc_lower(candidate)
     for col in valid_columns:
-        if col.strip().lower() == cand_lower:
+        if _nfc_lower(col) == cand_lower:
             return col
 
     # Layer 2: Clean unaccented & normalized comparison (handles Ma_SV == Mã SV, Ho_ten == Họ tên)
@@ -1803,43 +1842,52 @@ def infer_smart_plan_pass1(prompt: str, source_columns, reference_columns=()):
 
 
 def _infer_smart_plan_python(prompt: str, source_columns: list[str], reference_columns: list[str] = ()) -> dict | None:
-    p_lower = prompt.strip().lower()
+    prompt_nfc = unicodedata.normalize('NFC', prompt)
+    p_lower = prompt_nfc.strip().lower()
+    src_nfc = [unicodedata.normalize('NFC', c) for c in source_columns]
+    ref_nfc = [unicodedata.normalize('NFC', c) for c in reference_columns]
+    src_restore: dict[str, str] = {}
+    for orig, norm in zip(source_columns, src_nfc):
+        src_restore.setdefault(norm, orig)
+    ref_restore: dict[str, str] = {}
+    for orig, norm in zip(reference_columns, ref_nfc):
+        ref_restore.setdefault(norm, orig)
 
-    qa_plan = _qa_clarify_plan(p_lower, source_columns, reference_columns)
+    qa_plan = _qa_clarify_plan(p_lower, src_nfc, ref_nfc)
     if qa_plan is not None:
-        return qa_plan
+        return _restore_plan_columns(qa_plan, src_restore, ref_restore)
 
-    verify_plan = _verify_plan(p_lower, source_columns, reference_columns)
+    verify_plan = _verify_plan(p_lower, src_nfc, ref_nfc)
     if verify_plan is not None:
-        return verify_plan
+        return _restore_plan_columns(verify_plan, src_restore, ref_restore)
 
-    scan_plan = _scan_plan(p_lower, source_columns)
+    scan_plan = _scan_plan(p_lower, src_nfc)
     if scan_plan is not None:
-        return scan_plan
+        return _restore_plan_columns(scan_plan, src_restore, ref_restore)
 
-    split_plan = _split_plan(p_lower, source_columns)
+    split_plan = _split_plan(p_lower, src_nfc)
     if split_plan is not None:
-        return split_plan
+        return _restore_plan_columns(split_plan, src_restore, ref_restore)
 
-    dedupe_plan = _dedupe_plan(p_lower, source_columns)
+    dedupe_plan = _dedupe_plan(p_lower, src_nfc)
     if dedupe_plan is not None:
-        return dedupe_plan
+        return _restore_plan_columns(dedupe_plan, src_restore, ref_restore)
 
-    lookup_plan = _lookup_plan(prompt, p_lower, source_columns, reference_columns)
+    lookup_plan = _lookup_plan(prompt_nfc, p_lower, src_nfc, ref_nfc)
     if lookup_plan is not None:
-        return lookup_plan
+        return _restore_plan_columns(lookup_plan, src_restore, ref_restore)
 
-    summary_plan = _summary_plan(p_lower, source_columns)
+    summary_plan = _summary_plan(p_lower, src_nfc)
     if summary_plan is not None:
-        return summary_plan
+        return _restore_plan_columns(summary_plan, src_restore, ref_restore)
 
-    clean_plan = _clean_plan(p_lower, source_columns)
+    clean_plan = _clean_plan(p_lower, src_nfc)
     if clean_plan is not None:
-        return clean_plan
+        return _restore_plan_columns(clean_plan, src_restore, ref_restore)
 
-    filter_plan = _filter_plan(prompt, p_lower, source_columns)
+    filter_plan = _filter_plan(prompt_nfc, p_lower, src_nfc)
     if filter_plan is not None:
-        return filter_plan
+        return _restore_plan_columns(filter_plan, src_restore, ref_restore)
 
     return None
 
@@ -2374,17 +2422,14 @@ def sanitize_plan(plan, source_columns, reference_columns):
     for field in ('key', 'value', 'ref_key', 'ref_value', 'message', 'agg'):
         if field in plan and not isinstance(plan[field], str):
             plan[field] = ''
-    # F-SAN-02 (CTO-approved bridge): models naturally emit
-    # selected_columns as a JSON array or null, while the app's
-    # internal form is a comma-joined string. A list joins its string
-    # elements with ', ' and then flows through the existing string
-    # handling below; any other non-str value becomes ''.
-    if 'selected_columns' in plan and not isinstance(plan['selected_columns'], str):
-        sel_in = plan['selected_columns']
-        if isinstance(sel_in, list):
-            plan['selected_columns'] = ', '.join(e for e in sel_in if isinstance(e, str))
-        else:
-            plan['selected_columns'] = ''
+    # F-SAN-02: accept either list[str] (keeps commas/semicolons in headers)
+    # or delimited string; return list[str] only when any resolved header
+    # contains a delimiter, otherwise comma-joined string.
+    if 'selected_columns' in plan and not isinstance(plan['selected_columns'], (str, list)):
+        plan['selected_columns'] = ''
+    elif isinstance(plan.get('selected_columns'), list):
+        sel_clean = [e.strip() for e in plan['selected_columns'] if isinstance(e, str) and e.strip()]
+        plan['selected_columns'] = sel_clean if any((',' in x or ';' in x or '\n' in x) for x in sel_clean) else ', '.join(sel_clean)
     key = plan.get('key', '')
     if key and source_columns:
         if action in ('summary', 'lookup') and ',' in key:
@@ -2402,15 +2447,20 @@ def sanitize_plan(plan, source_columns, reference_columns):
         # unknown collapses to 'sum' exactly as before.
         plan['agg'] = plan.get('agg') if plan.get('agg') in ('sum', 'avg', 'count', 'min', 'max') else 'sum'
         sel = plan.get('selected_columns')
-        if sel and isinstance(sel, str):
-            raw_cands = [c.strip() for c in re.split(r'[,;\n]', sel) if c.strip()]
+        if sel and isinstance(sel, (str, list)):
+            if isinstance(sel, list):
+                raw_cands = [e.strip() for e in sel if isinstance(e, str) and e.strip()]
+            elif source_columns and sel.strip() in source_columns:
+                raw_cands = [sel.strip()]
+            else:
+                raw_cands = [c.strip() for c in re.split(r'[,;\n]', sel) if c.strip()]
             resolved = []
             for c in raw_cands:
                 ms = fuzzy_match_column(c, source_columns) if source_columns else c
                 if ms in source_columns and ms not in resolved:
                     resolved.append(ms)
             if resolved:
-                plan['selected_columns'] = ', '.join(resolved)
+                plan['selected_columns'] = resolved if any((',' in x or ';' in x or '\n' in x) for x in resolved) else ', '.join(resolved)
     ref_key = plan.get('ref_key', '')
     if ref_key and reference_columns:
         if action == 'lookup' and ',' in ref_key:
@@ -2423,20 +2473,30 @@ def sanitize_plan(plan, source_columns, reference_columns):
         plan['ref_value'] = fuzzy_match_column(ref_val, reference_columns)
     if action == 'filter':
         sel = plan.get('selected_columns') or plan.get('ref_key')
-        if sel and isinstance(sel, str):
-            raw_cands = [c.strip() for c in re.split(r'[,;\n]', sel) if c.strip()]
+        if sel and isinstance(sel, (str, list)):
+            if isinstance(sel, list):
+                raw_cands = [e.strip() for e in sel if isinstance(e, str) and e.strip()]
+            elif source_columns and sel.strip() in source_columns:
+                raw_cands = [sel.strip()]
+            else:
+                raw_cands = [c.strip() for c in re.split(r'[,;\n]', sel) if c.strip()]
             resolved = []
             for c in raw_cands:
                 mc = fuzzy_match_column(c, source_columns) if source_columns else c
                 if mc in source_columns and mc not in resolved:
                     resolved.append(mc)
             if resolved:
-                plan['selected_columns'] = ', '.join(resolved)
-                plan['ref_key'] = plan['selected_columns']
+                plan['selected_columns'] = resolved if any((',' in x or ';' in x or '\n' in x) for x in resolved) else ', '.join(resolved)
+                plan['ref_key'] = ', '.join(resolved)[:2000]
     if action == 'verify':
         sel = plan.get('selected_columns')
-        if sel and isinstance(sel, str):
-            raw_cands = [c.strip() for c in re.split(r'[,;\n]', sel) if c.strip()]
+        if sel and isinstance(sel, (str, list)):
+            if isinstance(sel, list):
+                raw_cands = [e.strip() for e in sel if isinstance(e, str) and e.strip()]
+            elif source_columns and sel.strip() in source_columns:
+                raw_cands = [sel.strip()]
+            else:
+                raw_cands = [c.strip() for c in re.split(r'[,;\n]', sel) if c.strip()]
             resolved = []
             for c in raw_cands:
                 ms = fuzzy_match_column(c, source_columns) if source_columns else c
@@ -2444,18 +2504,23 @@ def sanitize_plan(plan, source_columns, reference_columns):
                 if ms in source_columns and mr in reference_columns and ms == mr and ms not in resolved:
                     resolved.append(ms)
             if resolved:
-                plan['selected_columns'] = ', '.join(resolved)
+                plan['selected_columns'] = resolved if any((',' in x or ';' in x or '\n' in x) for x in resolved) else ', '.join(resolved)
     if action in ('scan', 'split', 'dedupe'):
         sel = plan.get('selected_columns')
-        if sel and isinstance(sel, str):
-            raw_cands = [c.strip() for c in re.split(r'[,;\n]', sel) if c.strip()]
+        if sel and isinstance(sel, (str, list)):
+            if isinstance(sel, list):
+                raw_cands = [e.strip() for e in sel if isinstance(e, str) and e.strip()]
+            elif source_columns and sel.strip() in source_columns:
+                raw_cands = [sel.strip()]
+            else:
+                raw_cands = [c.strip() for c in re.split(r'[,;\n]', sel) if c.strip()]
             resolved = []
             for c in raw_cands:
                 ms = fuzzy_match_column(c, source_columns) if source_columns else c
                 if ms in source_columns and ms not in resolved:
                     resolved.append(ms)
             if resolved:
-                plan['selected_columns'] = ', '.join(resolved)
+                plan['selected_columns'] = resolved if any((',' in x or ';' in x or '\n' in x) for x in resolved) else ', '.join(resolved)
     if action == 'dedupe':
         # F6 fields: coerce what is safely coercible (a numeric string
         # threshold), drop the rest so validate_plan applies its
