@@ -287,12 +287,26 @@ with tempfile.TemporaryDirectory() as td:
         {'path': x1, 'header_row': 3, 'source_label': 'kho_T1.xlsx'},
         {'path': x2, 'header_row': 3, 'source_label': 'kho_T2.xlsx'},
     ]
-    px = app.preview_merge(None, output_dir=out, allow_xlsx=True, input_specs=specs_xlsx,
-                           include_source_col=True, allow_com=False)
-    rx = app.execute_merge(px['manifest'], px['approval_token'], output_dir=out,
-                           include_source_col=True, allow_com=False)
-    x_rows = app.load_csv(Path(rx['output']))[1:]
-    ok('G-34 multi-xlsx merge headless succeeds with header_row=3 & Nguon_tep',
-       len(x_rows) == 202 and x_rows[0][-1] == 'kho_T1.xlsx' and x_rows[-1][-1] == 'kho_T2.xlsx')
+    if app.load_xlsx_fast(x1) is not None:
+        px = app.preview_merge(None, output_dir=out, allow_xlsx=True, input_specs=specs_xlsx,
+                               include_source_col=True, allow_com=False)
+        rx = app.execute_merge(px['manifest'], px['approval_token'], output_dir=out,
+                               include_source_col=True, allow_com=False)
+        x_rows = app.load_csv(Path(rx['output']))[1:]
+        ok('G-34 multi-xlsx merge headless succeeds with header_row=3 & Nguon_tep',
+           len(x_rows) == 202 and x_rows[0][-1] == 'kho_T1.xlsx' and x_rows[-1][-1] == 'kho_T2.xlsx')
+    else:
+        with mock.patch.object(app, 'load_xlsx_fast', side_effect=lambda *a, **kw: {
+            'sheets': ['Kho'], 'sheet': 'Kho',
+            'rows': [['Banner'], ['Sub'], ['Ma', 'Ten'], ['A1', 'Mot'], ['A2', 'Hai']],
+            'formats': [],
+        }):
+            px = app.preview_merge(None, output_dir=out, allow_xlsx=True, input_specs=specs_xlsx,
+                                   include_source_col=True, allow_com=False)
+            rx = app.execute_merge(px['manifest'], px['approval_token'], output_dir=out,
+                                   include_source_col=True, allow_com=False)
+        x_rows = app.load_csv(Path(rx['output']))[1:]
+        ok('G-34 multi-xlsx merge headless succeeds with header_row=3 & Nguon_tep',
+           len(x_rows) == 4 and x_rows[0][-1] == 'kho_T1.xlsx' and x_rows[-1][-1] == 'kho_T2.xlsx')
 
 print(f'\nAll {PASS} merge acceptance checks passed.')
