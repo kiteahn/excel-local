@@ -1847,6 +1847,60 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             ]
         }
 
+    def _enrich_dedupe_group_previews(
+        src_path: Path, raw_plan: dict, groups: list, header_row: int, auto_heal: bool,
+    ) -> None:
+        """Attach bounded per-row summaries to dedupe groups in memory for F6b UI choices."""
+        try:
+            if not src_path.is_file():
+                return
+            snap = _inspect_uploaded(
+                src_path,
+                str(raw_plan.get('sheet') or ''),
+                int(raw_plan.get('header_row') or header_row or 1),
+                auto_heal=bool(auto_heal),
+            )
+        except Exception:
+            return
+        headers = list(snap.get('headers') or [])
+        data = snap.get('data') or []
+        snap_hrow = int(snap.get('header_row') or 1)
+        if not headers or not data:
+            return
+        base_cols: list[str] = []
+        if raw_plan.get('key'):
+            base_cols.append(str(raw_plan.get('key')))
+        sel_cols = excel_app._parse_selected_columns(raw_plan.get('selected_columns'), headers)
+        for g in groups[:200]:
+            if not isinstance(g, dict):
+                continue
+            cand_cols: list[str] = []
+            for col in base_cols + list(g.get('conflicting_columns') or []) + sel_cols + headers:
+                if col in headers and col not in cand_cols:
+                    cand_cols.append(col)
+                if len(cand_cols) >= 3:
+                    break
+            col_idxs = [headers.index(c) for c in cand_cols]
+            previews: dict[str, str] = {}
+            for rn in (g.get('rows') or [])[:25]:
+                try:
+                    idx = int(rn) - snap_hrow - 1
+                except (TypeError, ValueError):
+                    continue
+                if 0 <= idx < len(data):
+                    row_vals = data[idx]
+                    parts: list[str] = []
+                    for cidx in col_idxs:
+                        val = row_vals[cidx] if cidx < len(row_vals) else None
+                        txt = ' '.join(str(val).split()) if val is not None else ''
+                        if txt:
+                            parts.append(txt[:40] + ('…' if len(txt) > 40 else ''))
+                    summary = ' · '.join(parts)
+                    if len(summary) > 100:
+                        summary = summary[:99] + '…'
+                    previews[str(int(rn))] = summary
+            g['row_previews'] = previews
+
     @api.get('/api/runs/{run_id}')
     def get_run_detail(run_id: int, user: dict = Depends(require_user)):
         conn = db_conn()
@@ -1854,7 +1908,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             row = conn.execute(
                 'SELECT r.id, r.action, r.prompt_masked, r.source_file_id, r.ref_file_id, r.plan_json, '
                 'r.approval_token, r.status, r.stats_json, r.output_path, r.error, r.created_at, '
-                'f.stored_path AS source_stored_path '
+                'f.stored_path AS source_stored_path, f.header_row AS source_header_row, f.auto_heal AS source_auto_heal '
                 'FROM run_history r '
                 'LEFT JOIN uploaded_files f ON f.id = r.source_file_id AND f.user_id = r.user_id '
                 'WHERE r.id = ? AND r.user_id = ?',
@@ -1902,6 +1956,20 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
                         output_preview = _extract_output_preview_rows(target, report_detail, max_rows=30, max_cols=12)
                     except Exception:
                         output_preview = []
+        if (
+            row['action'] == 'dedupe'
+            and row['status'] == 'completed'
+            and isinstance(report_detail, dict)
+            and isinstance(report_detail.get('groups'), list)
+            and row['source_stored_path']
+        ):
+            _enrich_dedupe_group_previews(
+                Path(row['source_stored_path']),
+                raw_plan,
+                report_detail['groups'],
+                int(row['source_header_row'] or 1),
+                bool(row['source_auto_heal']),
+            )
         detail = {
             'id': row['id'],
             'action': row['action'],

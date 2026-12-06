@@ -1539,9 +1539,13 @@ async function openF6b(runId) {
     }
     activeF6b = { run_id: d.id, source_file_id: d.source_file_id, source_ext: srcExt, plan: d.plan || {}, groups };
     const items = groups.map((g, gi) => {
-      const radios = (g.rows || []).map((rn, ri) => `<label style="display:inline-block;margin-right:10px;font-weight:400;"><input type="radio" name="f6b_g_${gi}" value="${Number(rn)}" ${ri === 0 ? 'checked' : ''} onchange="onF6bKeepChange()" style="width:auto;" /> Giữ dòng ${Number(rn)}</label>`).join('');
-      const skip = `<label style="display:inline-block;font-weight:400;color:#64748b;"><input type="radio" name="f6b_g_${gi}" value="" onchange="onF6bKeepChange()" style="width:auto;" /> Bỏ qua</label>`;
-      return `<div style="padding:6px 0;border-bottom:1px solid #e2e8f0;"><b>${esc(g.group)}</b> (${esc(g.type)}, min=${esc(g.min_pair_score)}${g.conflict ? ', có xung đột' : ''}): ${radios}${skip}</div>`;
+      const previews = (g.row_previews && typeof g.row_previews === 'object') ? g.row_previews : {};
+      const radios = (g.rows || []).map((rn, ri) => {
+        const sn = previews[String(rn)] ? ` — <span style="color:#334155;">${esc(previews[String(rn)])}</span>` : '';
+        return `<label style="display:block;margin:3px 0 3px 12px;font-weight:400;"><input type="radio" name="f6b_g_${gi}" value="${Number(rn)}" ${ri === 0 ? 'checked' : ''} onchange="onF6bKeepChange()" style="width:auto;" /> Giữ dòng ${Number(rn)}${sn}</label>`;
+      }).join('');
+      const skip = `<label style="display:block;margin:3px 0 3px 12px;font-weight:400;color:#64748b;"><input type="radio" name="f6b_g_${gi}" value="" onchange="onF6bKeepChange()" style="width:auto;" /> Bỏ qua</label>`;
+      return `<div style="padding:6px 0;border-bottom:1px solid #e2e8f0;"><b>${esc(g.group)}</b> (${esc(g.type)}, min=${esc(g.min_pair_score)}${g.conflict ? ', có xung đột' : ''})${radios}${skip}</div>`;
     }).join('');
     box.classList.remove('hidden');
     box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;"><b>Loại bỏ trùng có kiểm soát (F6b) từ Run #${Number(runId)}</b><div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="sec" style="padding:5px 9px;font-size:12px;" onclick="f6bSelectAll(true)">Giữ dòng đầu tất cả</button><button class="sec" style="padding:5px 9px;font-size:12px;" onclick="f6bSelectAll(false)">Bỏ qua tất cả</button><button onclick="previewDedupeRemove()">Xem trước loại trùng &amp; Cấp token</button><button class="danger" onclick="closeF6bBox(true, true)">Đóng</button></div></div><div style="margin-top:8px;">${items}</div>`;

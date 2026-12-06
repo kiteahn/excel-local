@@ -4186,15 +4186,20 @@ def _build_app_class(tk, ttk, filedialog, messagebox):
             _ToolTip(rb_offline, 'Chỉ dùng thuật toán nội bộ trên máy: không internet, không Ollama, không token.')
 
             op_box = ttk.Frame(controls)
-            op_box.pack(fill='x', pady=4)
+            op_box.pack(fill='x', pady=2)
             self.action = tk.StringVar(value='lookup')
-            ttk.Label(op_box, text='Thao tác:').pack(side='left', padx=(0, 8))
-            for label, value in (('Đối chiếu (Lookup)', 'lookup'), ('Tổng hợp (Summary)', 'summary'), ('Làm sạch (Clean)', 'clean'), ('🎯 Lọc & Trích xuất (Filter)', 'filter'), ('✅ Kiểm chứng đối chiếu (Verify)', 'verify'), ('🔍 Quét chất lượng (Scan)', 'scan'), ('✂️ Tách file (Split)', 'split'), ('🔁 Nghi trùng (Dedupe)', 'dedupe')):
-                ttk.Radiobutton(op_box, text=label, variable=self.action, value=value, command=self.labels).pack(side='left', padx=(0, 14))
-            ttk.Label(op_box, text='Phép tính:').pack(side='left', padx=(10, 4))
+            ttk.Label(op_box, text='Thao tác:').grid(row=0, column=0, rowspan=2, sticky='nw', padx=(0, 8), pady=1)
+            actions = (('Đối chiếu (Lookup)', 'lookup'), ('Tổng hợp (Summary)', 'summary'), ('Làm sạch (Clean)', 'clean'), ('🎯 Lọc & Trích xuất (Filter)', 'filter'), ('✅ Kiểm chứng đối chiếu (Verify)', 'verify'), ('🔍 Quét chất lượng (Scan)', 'scan'), ('✂️ Tách file (Split)', 'split'), ('🔁 Nghi trùng (Dedupe)', 'dedupe'))
+            for idx, (label, value) in enumerate(actions):
+                r, c = divmod(idx, 4)
+                ttk.Radiobutton(op_box, text=label, variable=self.action, value=value, command=self.labels).grid(row=r, column=c + 1, sticky='w', padx=(0, 12), pady=1)
+            agg_box = ttk.Frame(op_box)
+            agg_box.grid(row=0, column=5, rowspan=2, sticky='e', padx=(8, 0))
+            ttk.Label(agg_box, text='Phép tính:').pack(side='left', padx=(0, 4))
             self.agg_display = tk.StringVar(value='Tổng')
-            self.agg_combo = ttk.Combobox(op_box, textvariable=self.agg_display, values=tuple(AGG_TO_LABEL.values()), state='disabled', width=12)
+            self.agg_combo = ttk.Combobox(agg_box, textvariable=self.agg_display, values=tuple(AGG_TO_LABEL.values()), state='disabled', width=12)
             self.agg_combo.pack(side='left')
+            op_box.columnconfigure(5, weight=1)
 
             config = ttk.Frame(controls)
             config.pack(fill='x', pady=4)
@@ -4851,11 +4856,17 @@ def _build_app_class(tk, ttk, filedialog, messagebox):
                 return
             path, sheet, header = self.fields[kind]
             try:
-                matches = (Path(path.get()).resolve() == Path(snapshot['path']) and sheet.get() == snapshot['sheet'] and int(header.get()) == snapshot['header_row'])
-            except (ValueError, tk.TclError):
+                resolved = Path(path.get()).resolve()
+                matches = (resolved == Path(snapshot['path']) and sheet.get() == snapshot['sheet'] and int(header.get()) == snapshot['header_row'])
+            except (ValueError, tk.TclError, OSError):
                 matches = False
             if not matches:
                 raise ValueError('File, sheet hoặc hàng tiêu đề đã đổi. Bấm Đọc trước khi tiếp tục.')
+            try:
+                if file_hash(resolved) != snapshot.get('hash'):
+                    raise ValueError('Nội dung file trên đĩa đã thay đổi sau khi đọc. Hãy bấm Đọc lại trước khi thực hiện.')
+            except OSError:
+                raise ValueError('Không đọc lại được file trên đĩa. Hãy kiểm tra và bấm Đọc lại.')
 
         def labels(self):
             action = self.action.get()

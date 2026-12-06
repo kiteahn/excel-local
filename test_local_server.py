@@ -2720,6 +2720,41 @@ def run():
            and f90_entry is not None and f90_entry['formula_cells'] == 0
            and 'ô công thức (chỉ đọc giá trị đã lưu)' in ui_88)
 
+        # 61. S-92: GET /api/runs/{id} enriches dedupe groups with bounded in-memory row_previews without mutating disk JSON
+        dd92_csv = (
+            '\ufeffTen;So_luong\n'
+            'Nguyễn Văn An;10\n'
+            'Nguyen Van An;25\n'
+        ).encode('utf-8')
+        up_92 = client.post('/api/files/upload', files={'file': ('dd92_preview.csv', dd92_csv, 'text/csv')})
+        assert up_92.status_code == 200, up_92.text
+        pv_92 = client.post('/api/jobs/preview', json={
+            'source_file_id': up_92.json()['id'],
+            'plan': {'action': 'dedupe', 'key': 'Ten', 'threshold': 0.85, 'fold_diacritics': True},
+        })
+        assert pv_92.status_code == 200, pv_92.text
+        r92_id = pv_92.json()['run_id']
+        ex_92 = client.post('/api/jobs/execute', json={
+            'run_id': r92_id, 'approval_token': pv_92.json()['approval_token'],
+        })
+        assert ex_92.status_code == 200, ex_92.text
+        det_92_resp = client.get(f'/api/runs/{r92_id}')
+        det_92 = det_92_resp.json()
+        det_92_idor = anon.get(f'/api/runs/{r92_id}', headers=hdr_a)
+        conn = sqlite3.connect(data_dir / 'excel_server.db')
+        out_92_path = Path(conn.execute('SELECT output_path FROM run_history WHERE id = ?', (r92_id,)).fetchone()[0])
+        conn.close()
+        disk_json_92 = out_92_path.with_suffix('.json').read_text(encoding='utf-8')
+        previews_92 = det_92['report']['groups'][0].get('row_previews') or {}
+        ok('S-92 GET /api/runs/{id} attaches in-memory row_previews for F6b radios without disk mutation or path leak',
+           det_92_resp.status_code == 200
+           and det_92_idor.status_code == 404
+           and 'Nguyễn Văn An' in previews_92.get('2', '') and '10' in previews_92.get('2', '')
+           and 'Nguyen Van An' in previews_92.get('3', '') and '25' in previews_92.get('3', '')
+           and str(data_dir) not in det_92_resp.text
+           and 'row_previews' not in disk_json_92
+           and 'row_previews' in ui_88)
+
     excel_app.WORK = orig_work
     print(f'\nAll {len(CHECKS)} local-server checks passed.')
 
