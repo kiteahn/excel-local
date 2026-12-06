@@ -221,7 +221,7 @@ def load_xlsx_fast(path, sheet_name=''):
         return None
     try:
         wb = openpyxl.load_workbook(str(path), data_only=True, read_only=True)
-    except Exception:
+    except (Exception, MemoryError):
         return None
     try:
         names = list(wb.sheetnames)
@@ -231,14 +231,32 @@ def load_xlsx_fast(path, sheet_name=''):
         sheet = wb[target_name]
         rows = []
         max_w = 0
+        pending_empty = 0
+        # Bound memory on malformed/over-formatted sheets while staying above V1 limits (20001x60 / 400k cells).
+        max_rows, max_cols, max_cells, max_trailing_empty = 25000, 128, 500000, 2000
         for r in sheet.iter_rows(values_only=True):
-            row_list = list(r)
-            for c_idx in range(len(row_list)):
+            end = len(r)
+            while end > 0 and r[end - 1] is None:
+                end -= 1
+            if end == 0:
+                pending_empty += 1
+                if pending_empty > max_trailing_empty:
+                    break
+                continue
+            if end > max_cols or len(rows) + pending_empty >= max_rows:
+                return None
+            if pending_empty:
+                rows.extend([[] for _ in range(pending_empty)])
+                pending_empty = 0
+            row_list = list(r[:end])
+            for c_idx in range(end):
                 val = row_list[c_idx]
                 if isinstance(val, (datetime.date, datetime.datetime)):
                     row_list[c_idx] = val.strftime('%Y-%m-%d %H:%M:%S') if isinstance(val, datetime.datetime) and (val.hour or val.minute or val.second) else val.strftime('%Y-%m-%d')
-            if len(row_list) > max_w:
-                max_w = len(row_list)
+            if end > max_w:
+                max_w = end
+            if (len(rows) + 1) * max_w > max_cells:
+                return None
             rows.append(row_list)
         for i in range(len(rows)):
             if len(rows[i]) < max_w:
@@ -250,7 +268,7 @@ def load_xlsx_fast(path, sheet_name=''):
             'rows': rows,
             'excel_version': '16.0'
         }
-    except Exception:
+    except (Exception, MemoryError):
         return None
     finally:
         try:
@@ -278,7 +296,8 @@ def bridge(job, directory, timeout=240, attempts=2):
     directory = Path(directory)
     request = directory / 'job.json'
     result = directory / 'result.json'
-    job = dict(job, result_file=str(result))
+    internal_timeout = max(5, int(timeout) - 10) if int(timeout) > 15 else max(1, int(timeout))
+    job = dict(job, result_file=str(result), timeout_seconds=internal_timeout)
     request.write_text(json.dumps(job, ensure_ascii=False, allow_nan=False), encoding='utf-8')
     env = dict(os.environ, TEMP=str(directory), TMP=str(directory))
     command = ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', str(ROOT / 'excel_bridge.ps1'), '-JobFile', str(request)]
@@ -306,6 +325,12 @@ def bridge(job, directory, timeout=240, attempts=2):
             raise RuntimeError('Không nhận được kết quả từ Excel. Kiểm tra Excel desktop và quyền chạy PowerShell.')
         response = json.loads(result.read_text(encoding='utf-8-sig'))
         if completed.returncode or not response.get('ok'):
+            if response.get('retryable') and attempt < attempts:
+                print(f'[bridge] attempt {attempt}/{attempts} retryable COM error: {response.get("error", "")}', file=sys.stderr, flush=True)
+                cleaned = _bridge_cleanup(command, options)
+                if cleaned:
+                    time.sleep(min(2, attempt))
+                    continue
             raise RuntimeError('Excel: ' + response.get('error', 'Thao tác thất bại'))
         return response
 
@@ -1484,12 +1509,13 @@ def _neutralize_verify_csv_cell(value: str) -> str:
 _SPLIT_CSV_SCHEMA = (0, (), 0)  # Split CSVs are pure user data: neutralize formula triggers on all headers/cells
 
 
-def _sanitize_csv_bytes_with_schema(raw: bytes, schema: tuple) -> bytes:
+def _sanitize_csv_bytes_with_schema(raw: bytes, schema: tuple, preserve_dialect: bool = False) -> bytes:
     header_from, data_cols, data_from = schema
     text = raw.decode('utf-8-sig')
+    dialect = _sniff_csv_dialect(text) if preserve_dialect else csv.excel
     out = io.StringIO(newline='')
-    writer = csv.writer(out)
-    for row_idx, row in enumerate(csv.reader(io.StringIO(text, newline=''))):
+    writer = csv.writer(out, dialect=dialect)
+    for row_idx, row in enumerate(csv.reader(io.StringIO(text, newline=''), dialect=dialect)):
         if row_idx == 0:
             if header_from is not None:
                 row = [
@@ -1523,7 +1549,7 @@ def sanitize_split_csv_bytes(raw: bytes) -> bytes:
     """Neutralize formula-shaped headers and cells in a split CSV for safe
     spreadsheet download without modifying canonical on-disk split files.
     """
-    return _sanitize_csv_bytes_with_schema(raw, _SPLIT_CSV_SCHEMA)
+    return _sanitize_csv_bytes_with_schema(raw, _SPLIT_CSV_SCHEMA, preserve_dialect=True)
 
 
 def sanitize_verify_csv_bytes(raw: bytes) -> bytes:
@@ -2132,6 +2158,20 @@ def _order_summary_keys(raw_keys, counts, value_score_fn, plan):
     return ordered
 
 
+def _is_summary_footer_row(row):
+    """Detect printed total rows or trailing administrative signature lines."""
+    non_empty = [str(v).strip() for v in row if v is not None and str(v).strip() != '']
+    if not non_empty:
+        return False
+    text = ' '.join(v.lower() for v in non_empty)
+    if any(marker in text for marker in ('tổng cộng', 'tong cong', 'tổng:', 'tong:')):
+        return True
+    return len(non_empty) <= 2 and any(
+        any(sig in c.lower() for sig in ('người lập biểu', 'trưởng khoa', 'hiệu trưởng', 'giám đốc', 'ngày ... tháng', 'ngày   tháng'))
+        for c in non_empty
+    )
+
+
 def _prepare_summary_ext(source, plan, rows, keys, stats, helper, lenient_nums, dot_thousands):
     """F3 generalized summary: composite group keys (already joined in
     `keys` by prepare_sheets), several value columns sharing one
@@ -2151,8 +2191,7 @@ def _prepare_summary_ext(source, plan, rows, keys, stats, helper, lenient_nums, 
     skipped_total_rows = 0
     for row, key in zip(rows, keys):
         if not key:
-            text = ' '.join(str(v).strip().lower() for v in row if v not in (None, ''))
-            if any(marker in text for marker in ('tổng cộng', 'tong cong', 'tổng:', 'tong:')):
+            if _is_summary_footer_row(row):
                 skipped_total_rows += 1
                 continue
             raise ValueError('Cột nhóm có khóa trống; cần xử lý rõ trước khi tổng hợp.')
@@ -2212,10 +2251,8 @@ def _prepare_summary(source, plan, rows, keys, stats, helper, lenient_nums, dot_
     skipped_total_rows = 0
     for row, key in zip(rows, keys):
         if not key:
-            text = ' '.join(str(v).strip().lower() for v in row if v not in (None, ''))
-            if any(marker in text for marker in ('tổng cộng', 'tong cong', 'tổng:', 'tong:')):
-                # A printed total row is not a data group. Skipping it is
-                # safer than double-counting it; the skip is reported.
+            if _is_summary_footer_row(row):
+                # A printed total or trailing signature row is not a data group.
                 skipped_total_rows += 1
                 continue
             raise ValueError('Cột nhóm có khóa trống; cần xử lý rõ trước khi tổng hợp.')

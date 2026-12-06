@@ -24,6 +24,8 @@ $ownedExcelStarted = $null
 $ownsExcel = $false
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $timings = @{}
+$timeoutSec = if ($null -ne $job.timeout_seconds -and [int]$job.timeout_seconds -gt 0) { [int]$job.timeout_seconds } else { 210 }
+$script:deadlineUtc = [DateTime]::UtcNow.AddSeconds($timeoutSec)
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -36,6 +38,58 @@ public static class ExcelLocalProcess {
 function Release-Com($value) {
     if ($null -ne $value -and [Runtime.InteropServices.Marshal]::IsComObject($value)) {
         [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($value)
+    }
+}
+
+function Test-ComRetryable($exc) {
+    $cur = $exc
+    while ($null -ne $cur) {
+        if ($cur.HResult -in @(-2147418111, -2147417846, -2147417851, -2147023170, -2146777998)) {
+            return $true
+        }
+        $msg = [string]$cur.Message
+        if ($msg -match 'RPC_E_CALL_REJECTED|RPC_E_SERVERCALL_RETRYLATER|Call was rejected by callee|application is busy|0x80010001|0x8001010A|0x800AC472') {
+            return $true
+        }
+        $cur = $cur.InnerException
+    }
+    return $false
+}
+
+function Assert-WithinDeadline([string]$phase) {
+    if ([DateTime]::UtcNow -ge $script:deadlineUtc) {
+        throw "Excel bridge deadline exceeded during $phase"
+    }
+}
+
+function Invoke-ComRetry([scriptblock]$Action, [string]$Label = 'COM', [int]$MaxWaitMs = 15000) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $delayMs = 150
+    while ($true) {
+        Assert-WithinDeadline $Label
+        try {
+            return (& $Action)
+        } catch {
+            if (-not (Test-ComRetryable $_.Exception)) { throw }
+            if ($sw.ElapsedMilliseconds -ge $MaxWaitMs -or [DateTime]::UtcNow.AddMilliseconds($delayMs) -ge $script:deadlineUtc) {
+                throw
+            }
+            Start-Sleep -Milliseconds $delayMs
+            $delayMs = [Math]::Min(1200, [int]($delayMs * 1.7))
+        }
+    }
+}
+
+function Wait-CalculationDone($excelApp, [int]$MaxWaitMs = 15000) {
+    Invoke-ComRetry { $excelApp.CalculateFullRebuild() } 'CalculateFullRebuild' $MaxWaitMs
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $state = Invoke-ComRetry { $excelApp.CalculationState } 'CalculationState' 5000
+        if ($state -eq 0) { return }
+        if ($sw.ElapsedMilliseconds -ge $MaxWaitMs -or [DateTime]::UtcNow -ge $script:deadlineUtc) {
+            throw 'Excel calculation did not finish'
+        }
+        Start-Sleep -Milliseconds 150
     }
 }
 
@@ -129,28 +183,33 @@ function Write-Grid($sheet, $rows) {
 
 try {
     if ($job.operation -notin @('inspect','write')) { throw 'Unsupported operation' }
+    Assert-WithinDeadline 'startup'
     $preExistingExcelIds = @(Get-Process EXCEL -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
-    $excel = New-Object -ComObject Excel.Application
+    $excel = Invoke-ComRetry { New-Object -ComObject Excel.Application } 'NewExcel' 20000
     [uint32]$excelProcessId = 0
-    [void][ExcelLocalProcess]::GetWindowThreadProcessId([IntPtr]$excel.Hwnd, [ref]$excelProcessId)
+    $hwnd = Invoke-ComRetry { [IntPtr]$excel.Hwnd } 'ExcelHwnd' 10000
+    [void][ExcelLocalProcess]::GetWindowThreadProcessId($hwnd, [ref]$excelProcessId)
     $excelProcess = Get-Process -Id $excelProcessId
     $ownedExcelStarted = $excelProcess.StartTime.ToUniversalTime()
     $ownsExcel = $excelProcessId -notin $preExistingExcelIds -and $ownedExcelStarted -ge $scriptStartUtc.AddSeconds(-3)
     @{pid=$excelProcessId; started=$ownedExcelStarted.ToString('o'); owned=$ownsExcel; path=$excelProcess.Path} | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path (Split-Path -Parent $JobFile) 'excel-process.json') -Encoding UTF8
     if (-not $ownsExcel) { throw 'Excel did not create an isolated instance; existing Excel session was not changed' }
-    $excel.Visible = $false
-    $excel.ScreenUpdating = $false
-    $excel.DisplayAlerts = $false
-    $excel.AskToUpdateLinks = $false
-    $excel.EnableEvents = $false
-    $excel.AutomationSecurity = 3
+    Invoke-ComRetry {
+        $excel.Visible = $false
+        $excel.ScreenUpdating = $false
+        $excel.DisplayAlerts = $false
+        $excel.AskToUpdateLinks = $false
+        $excel.EnableEvents = $false
+        $excel.AutomationSecurity = 3
+    } 'ConfigureExcel' 15000
     $timings.excel_start_seconds = $clock.Elapsed.TotalSeconds
+    Assert-WithinDeadline 'open'
     if ($job.input) {
         # Inputs have already passed OOXML preflight, including connections.
-        $book = $excel.Workbooks.Open([string]$job.input, 0, $true)
+        $book = Invoke-ComRetry { $excel.Workbooks.Open([string]$job.input, 0, $true) } 'OpenWorkbook' 15000
         if ($book.Connections.Count -gt 0) { throw 'Workbook has data connections' }
     } else {
-        $book = $excel.Workbooks.Add()
+        $book = Invoke-ComRetry { $excel.Workbooks.Add() } 'AddWorkbook' 15000
         # W-1: remember the default sheet(s) of the new workbook so the write
         # path can remove them afterwards; otherwise every output would carry
         # a stray empty default sheet next to the real result sheets.
@@ -161,14 +220,14 @@ try {
             Release-Com $s0
         }
     }
-    $originalCalculation = $excel.Calculation
-    $excel.Calculation = -4135
+    $originalCalculation = Invoke-ComRetry { $excel.Calculation } 'GetCalculation' 10000
+    Invoke-ComRetry { $excel.Calculation = -4135 } 'SetCalculationManual' 10000
     $timings.open_seconds = $clock.Elapsed.TotalSeconds
 
     if ($job.operation -eq 'inspect') {
+        Assert-WithinDeadline 'inspect'
         $phase = $clock.Elapsed.TotalSeconds
-        $excel.CalculateFullRebuild()
-        if ($excel.CalculationState -ne 0) { throw 'Excel calculation did not finish' }
+        Wait-CalculationDone $excel 15000
         $timings.calculate_seconds = $clock.Elapsed.TotalSeconds - $phase
         $phase = $clock.Elapsed.TotalSeconds
         $names = @()
@@ -239,10 +298,11 @@ try {
         }
         $timings.write_seconds = $clock.Elapsed.TotalSeconds - $phase
         $timings.write_detail = $script:writeDetail
+        Assert-WithinDeadline 'calculate'
         $phase = $clock.Elapsed.TotalSeconds
-        $excel.CalculateFullRebuild()
-        if ($excel.CalculationState -ne 0) { throw 'Excel calculation did not finish' }
+        Wait-CalculationDone $excel 15000
         $timings.calculate_seconds = $clock.Elapsed.TotalSeconds - $phase
+        Assert-WithinDeadline 'verify'
         $phase = $clock.Elapsed.TotalSeconds
         $verified = 0
         foreach ($spec in $job.sheets) {
@@ -272,21 +332,23 @@ try {
             Release-Com $checkSheet
         }
         $timings.verify_seconds = $clock.Elapsed.TotalSeconds - $phase
+        Assert-WithinDeadline 'save'
         $phase = $clock.Elapsed.TotalSeconds
         $resultSheet = $book.Worksheets.Item([string]$job.result_sheet)
         [void]$resultSheet.Activate()
         $excel.ActiveWindow.SplitRow = 1
         $excel.ActiveWindow.FreezePanes = $true
         $book.CheckCompatibility = $false
-        $excel.Calculation = $originalCalculation
-        $book.SaveAs([string]$job.output,51)
-        if ($job.pdf) { $resultSheet.ExportAsFixedFormat(0,[string]$job.pdf) }
+        Invoke-ComRetry { $excel.Calculation = $originalCalculation } 'RestoreCalculation' 10000
+        Invoke-ComRetry { $book.SaveAs([string]$job.output,51) } 'SaveAs' 15000
+        if ($job.pdf) { Invoke-ComRetry { $resultSheet.ExportAsFixedFormat(0,[string]$job.pdf) } 'ExportPdf' 15000 }
         $timings.save_seconds = $clock.Elapsed.TotalSeconds - $phase
         $result = @{ok=$true; formula_checks=$verified; excel_version=[string]$excel.Version; result_sheet=$job.result_sheet; timings=$timings}
         Release-Com $resultSheet
     }
 } catch {
-    $result = @{ok=$false; error=$_.Exception.Message}
+    $isRetryable = (Test-ComRetryable $_.Exception) -or ($_.Exception.Message -like '*did not create an isolated instance*') -or ($_.Exception.Message -like '*Excel bridge deadline exceeded*')
+    $result = @{ok=$false; error=$_.Exception.Message; retryable=[bool]$isRetryable}
 } finally {
     if ($null -ne $book) { try { $book.Close($false) } catch { }; Release-Com $book }
     if ($null -ne $excel) { if ($ownsExcel) { try { $excel.Quit() } catch { } }; Release-Com $excel }
@@ -298,6 +360,7 @@ try {
         $ownedProcess = Get-Process -Id $excelProcessId -ErrorAction SilentlyContinue
         if ($null -ne $ownedProcess -and $ownedProcess.ProcessName -eq 'EXCEL' -and $ownedProcess.StartTime.ToUniversalTime() -eq $ownedExcelStarted) {
             Stop-Process -Id $excelProcessId -Force -ErrorAction SilentlyContinue
+            try { [void]$ownedProcess.WaitForExit(5000) } catch { }
         }
     }
 }

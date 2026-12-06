@@ -27,6 +27,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 import ai_client
@@ -36,6 +37,7 @@ ROOT = Path(__file__).resolve().parent
 SESSION_COOKIE = 'excel_session'
 SESSION_TTL_SECONDS = 86400
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+UPLOAD_CHUNK_BYTES = 256 * 1024
 ALLOWED_EXTS = {'.csv', '.xlsx'}
 USERNAME_RE = re.compile(r'^[a-zA-Z0-9_.-]{3,40}$')
 LOGIN_MAX_FAILS = 5
@@ -289,7 +291,7 @@ def _execute_workbook_headless(
 _PLAIN_NUM_RE = re.compile(r'^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$')
 
 
-def _csv_to_safe_xlsx_bytes(raw_csv: bytes, sheet_title: str = 'Bao_cao', max_rows: int | None = None) -> bytes:
+def _csv_to_safe_xlsx_bytes(raw_csv: bytes, sheet_title: str = 'Bao_cao', max_rows: int | None = None, preserve_dialect: bool = False) -> bytes:
     """Convert a canonical CSV report to a safe .xlsx workbook using streaming
     write_only=True where all text cells (including formula-shaped strings like
     '=1+1', '+CMD|test', '@SUM') are stored explicitly as inlineStr
@@ -302,9 +304,10 @@ def _csv_to_safe_xlsx_bytes(raw_csv: bytes, sheet_title: str = 'Bao_cao', max_ro
 
     row_limit = XLSX_EXPORT_MAX_ROWS if max_rows is None else max_rows
     text = raw_csv.decode('utf-8-sig')
+    dialect = excel_app._sniff_csv_dialect(text) if preserve_dialect else csv.excel
     # Pre-check row limit before opening openpyxl write_only temp stream so
     # an over-limit request never leaks an unclosed openpyxl temp handle on Windows.
-    row_count = sum(1 for _ in csv.reader(io.StringIO(text, newline='')))
+    row_count = sum(1 for _ in csv.reader(io.StringIO(text, newline=''), dialect=dialect))
     if max(0, row_count - 1) > row_limit:
         raise OverflowError(
             f'Báo cáo vượt quá {row_limit:,} dòng để chuyển đổi XLSX trực tiếp; hãy tải bản CSV an toàn.'
@@ -313,7 +316,7 @@ def _csv_to_safe_xlsx_bytes(raw_csv: bytes, sheet_title: str = 'Bao_cao', max_ro
     try:
         ws = wb.create_sheet(title=re.sub(r'[:\\/?*\[\]]+', '_', sheet_title)[:31] or 'Bao_cao')
         ws.freeze_panes = 'A2'
-        for r_idx, row in enumerate(csv.reader(io.StringIO(text, newline='')), 1):
+        for r_idx, row in enumerate(csv.reader(io.StringIO(text, newline=''), dialect=dialect), 1):
             out_row = []
             for val in row:
                 if val == '':
@@ -469,6 +472,13 @@ def _build_run_report_pdf(run_row: sqlite3.Row, report_detail: dict | None, targ
     doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=28, rightMargin=28, topMargin=28, bottomMargin=28)
     doc.build(story)
     return buf.getvalue()
+
+
+def _unlink_quiet(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _now_iso() -> str:
@@ -895,6 +905,16 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         finally:
             conn.close()
 
+    @api.get('/api/auth/session')
+    def auth_session(request: Request, authorization: str | None = Header(default=None)):
+        token = _extract_token(request, authorization)
+        conn = db_conn()
+        try:
+            user = _get_user_by_token(conn, token)
+        finally:
+            conn.close()
+        return {'authenticated': bool(user), 'user': user}
+
     @api.post('/api/auth/register')
     def register(req: RegisterReq, request: Request, response: Response, authorization: str | None = Header(default=None)):
         uname = req.username.strip()
@@ -1138,9 +1158,9 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc))
         return _safe_ai_settings_payload(saved)
 
-    def _register_uploaded_file(user_id: int, orig_name: str, dest: Path, file_sha: str, snap: dict) -> dict:
+    def _register_uploaded_file(user_id: int, orig_name: str, dest: Path, file_sha: str, snap: dict, force_auto_heal: bool = False) -> dict:
         detected_header_row = int(snap.get('header_row', 1) or 1)
-        detected_auto_heal = int(bool(snap.get('auto_healed')))
+        detected_auto_heal = int((bool(force_auto_heal) and dest.suffix.lower() == '.xlsx') or bool(snap.get('auto_healed')))
         detected_formula_cells = _formula_cells_count(snap)
         conn = db_conn()
         try:
@@ -1180,13 +1200,26 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         user_up_dir = uploads_dir / str(user['id'])
         user_up_dir.mkdir(parents=True, exist_ok=True)
         dest = user_up_dir / f'{int(time.time())}_{secrets.token_hex(4)}_{safe_stem}{ext}'
-        raw = await file.read()
-        if len(raw) == 0:
-            raise HTTPException(status_code=400, detail='File tải lên đang rỗng.')
-        if len(raw) > MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail='File vượt quá giới hạn 25 MB.')
-        def _store_and_inspect() -> tuple[dict, str]:
-            dest.write_bytes(raw)
+        total_written = 0
+        try:
+            with open(dest, 'wb') as out_fh:
+                while True:
+                    chunk = await file.read(UPLOAD_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    total_written += len(chunk)
+                    if total_written > MAX_UPLOAD_BYTES:
+                        raise HTTPException(status_code=413, detail='File vượt quá giới hạn 25 MB.')
+                    out_fh.write(chunk)
+            if total_written == 0:
+                raise HTTPException(status_code=400, detail='File tải lên đang rỗng.')
+        except BaseException:
+            dest.unlink(missing_ok=True)
+            raise
+        finally:
+            await file.close()
+
+        def _inspect_stored() -> tuple[dict, str]:
             try:
                 try:
                     s = _inspect_uploaded(dest)
@@ -1206,10 +1239,10 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             return s, excel_app.file_hash(dest)
 
         try:
-            snap, file_sha = await run_in_threadpool(_store_and_inspect)
+            snap, file_sha = await run_in_threadpool(_inspect_stored)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f'File không hợp lệ: {exc}')
-        return _register_uploaded_file(user['id'], orig_name, dest, file_sha, snap)
+        return _register_uploaded_file(user['id'], orig_name, dest, file_sha, snap, force_auto_heal=bool(auto_heal))
 
     @api.get('/api/files')
     def list_files(user: dict = Depends(require_user)):
@@ -1240,7 +1273,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
     def get_file_sample(
         file_id: int,
         sheet: str = '',
-        header_row: int = 0,
+        header_row: str = '0',
         limit: int = 10,
         user: dict = Depends(require_user),
     ):
@@ -1249,10 +1282,25 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             row = _owned_file(conn, file_id, user['id'])
         finally:
             conn.close()
-        hrow = int(header_row) if int(header_row or 0) >= 1 else int(row['header_row'] or 1)
+        raw_hr = str(header_row or '0').strip().lower()
+        if raw_hr == 'auto':
+            hrow_arg: int | str = 'auto'
+        else:
+            try:
+                hr_int = int(raw_hr)
+            except ValueError:
+                raise HTTPException(status_code=400, detail='header_row không hợp lệ.')
+            hrow_arg = hr_int if hr_int >= 1 else int(row['header_row'] or 1)
         clamped_limit = max(1, min(int(limit or 10), 50))
+        fpath = Path(row['stored_path'])
+        heal_flag = bool(row['auto_heal'])
         try:
-            snap = _inspect_uploaded(Path(row['stored_path']), sheet, hrow, auto_heal=bool(row['auto_heal']))
+            try:
+                snap = _inspect_uploaded(fpath, sheet, hrow_arg, auto_heal=heal_flag)
+            except excel_app.HeaderValidationError:
+                if fpath.suffix.lower() != '.xlsx' or hrow_arg == 'auto' or raw_hr not in ('', '0'):
+                    raise
+                snap = _inspect_uploaded(fpath, sheet, header_row='auto', auto_heal=heal_flag)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f'Không đọc được mẫu bảng: {exc}')
         sample_rows = [
@@ -1264,7 +1312,7 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             'orig_name': row['orig_name'],
             'sheet': snap.get('sheet', ''),
             'sheets': list(snap.get('sheets', [])),
-            'header_row': int(snap.get('header_row', hrow) or hrow),
+            'header_row': int(snap.get('header_row', 1) or 1),
             'row_count': len(snap.get('data', [])),
             'headers': list(snap.get('headers', [])),
             'formula_cells': _formula_cells_count(snap),
@@ -2319,23 +2367,34 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         if not target.exists():
             raise HTTPException(status_code=404, detail='File kết quả không còn trên đĩa.')
         if target.is_dir():
-            # shortcut: buffers split/batch ZIP in memory (uploads capped at 25 MB); stream to a unique temp file if upload cap grows.
-            buf = io.BytesIO()
-            with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
-                for p in sorted(target.rglob('*')):
-                    if p.is_file():
-                        data = p.read_bytes()
-                        if p.suffix.lower() == '.csv':
+            tmp_dir.mkdir(parents=True, exist_ok=True)
+            fd, tmp_zip_str = tempfile.mkstemp(prefix='dlzip-', suffix='.zip', dir=str(tmp_dir))
+            os.close(fd)
+            tmp_zip = Path(tmp_zip_str)
+            try:
+                with zipfile.ZipFile(tmp_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
+                    for p in sorted(target.rglob('*')):
+                        if not p.is_file():
+                            continue
+                        arcname = p.relative_to(target).as_posix()
+                        if p.suffix.lower() == '.csv' and row['action'] in ('split', 'batch_verify', 'batch_scan'):
+                            data = p.read_bytes()
                             if row['action'] == 'split':
                                 data = excel_app.sanitize_split_csv_bytes(data)
-                            elif row['action'] in ('batch_verify', 'batch_scan'):
+                            else:
                                 data = _sanitize_report_csv_bytes(data, action=row['action'][6:])
-                        zf.writestr(p.relative_to(target).as_posix(), data)
+                            zf.writestr(arcname, data)
+                        else:
+                            zf.write(p, arcname=arcname)
+            except BaseException:
+                tmp_zip.unlink(missing_ok=True)
+                raise
             safe_zip = re.sub(r'["\r\n]', '', target.name)
-            return Response(
-                content=buf.getvalue(),
+            return FileResponse(
+                tmp_zip,
                 media_type='application/zip',
                 headers={'Content-Disposition': f'attachment; filename="{safe_zip}.zip"'},
+                background=BackgroundTask(_unlink_quiet, tmp_zip),
             )
         if target.suffix.lower() == '.csv' and (
             row['action'] in excel_app._REPORT_CSV_SCHEMAS or row['action'] in ('merge', 'dedupe_remove')
@@ -2343,7 +2402,10 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             if format.strip().lower() == 'xlsx':
                 safe_xlsx = re.sub(r'["\r\n]', '', target.stem + '.xlsx')
                 try:
-                    xlsx_bytes = _csv_to_safe_xlsx_bytes(target.read_bytes(), sheet_title=row['action'])
+                    xlsx_bytes = _csv_to_safe_xlsx_bytes(
+                        target.read_bytes(), sheet_title=row['action'],
+                        preserve_dialect=(row['action'] in ('merge', 'dedupe_remove')),
+                    )
                 except OverflowError as exc:
                     raise HTTPException(status_code=413, detail=str(exc))
                 return Response(

@@ -149,7 +149,7 @@ Trước khi đóng gói hoặc phát hành bản mới:
 `.github/workflows/tests.yml` gồm 2 job chạy trên cả `windows-latest` và `ubuntu-latest` (không dùng Excel, không gọi cloud, không dùng khóa thật):
 
 - **`offline`:** chạy toàn bộ **48 suite offline** từ `tests_offline.txt` (chỉ Python stdlib, gồm `test_merge.py` 38 check, `test_sort_topn_filter.py` 6 check) và `secret_scan.py --working-tree`; trên Windows chạy thêm `test_router.py` và `test_security_privacy.py`.
-- **`local-server`:** cài `fonts-dejavu-core` (trên Ubuntu) + `requirements-server.txt` và chạy `test_local_server.py` (103 check) và `test_real_data_headless.py` (17 check).
+- **`local-server`:** cài `fonts-dejavu-core` (trên Ubuntu) + `requirements-server.txt` và chạy `test_local_server.py` (105 check) và `test_real_data_headless.py` (17 check).
 
 Các test cần Excel Desktop/GUI chỉ chạy cục bộ qua `run_all_tests.ps1` trên Windows có Microsoft Excel.
 

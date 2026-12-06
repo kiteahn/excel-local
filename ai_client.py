@@ -44,12 +44,12 @@ class PrivacyGuard:
     4. Delimiter isolation against prompt injection.
     5. Strips credentials/keys from error logs.
     """
-    CCCD_12_REGEX = re.compile(r'\b0\d{11}\b')
-    CMND_9_REGEX = re.compile(r'\b\d{9}\b')
-    PHONE_REGEX = re.compile(r'(?:(?:\(\+84\)\s*|\+84\s*|84|0)[\s.-]?(?:3[2-9]|5[25689]|7[06-9]|8[1-9]|9[0-9])[\s.-]?(?:\d[\s.-]?){6}\d\b)')
+    CCCD_12_REGEX = re.compile(r'(?<![A-Za-z0-9])0\d{11}(?![A-Za-z0-9])')
+    CMND_9_REGEX = re.compile(r'(?<![A-Za-z0-9])\d{9}(?![A-Za-z0-9])')
+    PHONE_REGEX = re.compile(r'(?:(?<![A-Za-z0-9])(?:\(\+84\)\s*|\+84\s*|84|0)[\s.-]?(?:3[2-9]|5[25689]|7[06-9]|8[1-9]|9[0-9])[\s.-]?(?:\d[\s.-]?){6}\d(?![A-Za-z0-9]))')
     EMAIL_REGEX = re.compile(r'[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+')
-    TAX_REGEX = re.compile(r'\b\d{10}(?:-\d{3})?\b')
-    BANK_REGEX = re.compile(r'\b(?:\d[\s.-]?){11,18}\d\b')
+    TAX_REGEX = re.compile(r'(?<![A-Za-z0-9])\d{10}(?:-\d{3})?(?![A-Za-z0-9])')
+    BANK_REGEX = re.compile(r'(?<![A-Za-z0-9])(?:\d[\s.-]?){11,18}\d(?![A-Za-z0-9])')
     API_KEY_REGEX = re.compile(r'(?:sk-[a-zA-Z0-9_-]{20,}|ghp_[a-zA-Z0-9]{36}|Bearer\s+[a-zA-Z0-9_.\-]+)', re.IGNORECASE)
     PASSWORD_REGEX = re.compile(r'(?:mật khẩu|mat khau|password|token|secret)(?:\s*[:=]\s*|\s+là\s+|\s+la\s+|(?:\s+\S+){1,3}?\s+là\s+|(?:\s+\S+){1,3}?\s+la\s+|(?:\s+\S+){1,2}?\s*[:=]\s*)\S+', re.IGNORECASE)
     NAME_TITLE_REGEX = re.compile(r'\b((?i:sinh viên|học sinh|thầy giáo|cô giáo|thầy|cô|anh|chị|ông|bà))\s+([A-ZÀ-ỸĐ][a-zà-ỹđ]*(?:\s+[A-ZÀ-ỸĐ][a-zà-ỹđ]*){1,4})\b')
@@ -207,10 +207,15 @@ class PrivacyGuard:
 
     @classmethod
     def is_pii_header(cls, header: str) -> bool:
-        """Detects if a column header accidentally carries raw PII data values."""
+        """Detects if a column header carries raw PII values (standalone or embedded)."""
         if not header:
             return False
-        return any(p.match(header) for p in cls.PII_HEADER_CHECKS)
+        if any(p.match(header) for p in cls.PII_HEADER_CHECKS):
+            return True
+        return any(
+            rx.search(header)
+            for rx in (cls.CCCD_12_REGEX, cls.PHONE_REGEX, cls.EMAIL_REGEX, cls.TAX_REGEX, cls.BANK_REGEX, cls.API_KEY_REGEX)
+        )
 
     @classmethod
     def anonymize_columns(cls, cols: list[str]) -> tuple[list[str], dict[str, str]]:
@@ -231,7 +236,7 @@ class PrivacyGuard:
         """Restores original column names into the returned plan."""
         if not mapping or not isinstance(plan, dict):
             return plan
-        for k in ('key', 'value', 'ref_key', 'ref_value'):
+        for k in ('key', 'value', 'ref_key', 'ref_value', 'sort_by'):
             val = plan.get(k)
             if not isinstance(val, str) or not val:
                 continue
@@ -242,6 +247,17 @@ class PrivacyGuard:
                     if alias in val:
                         val = val.replace(alias, orig)
                 plan[k] = val
+        if isinstance(plan.get('filters'), list):
+            for f_item in plan['filters']:
+                if isinstance(f_item, dict) and isinstance(f_item.get('column'), str):
+                    col_v = f_item['column']
+                    if col_v in mapping:
+                        f_item['column'] = mapping[col_v]
+                    else:
+                        for alias, orig in mapping.items():
+                            if alias in col_v:
+                                col_v = col_v.replace(alias, orig)
+                        f_item['column'] = col_v
         sel = plan.get('selected_columns')
         if isinstance(sel, list):
             plan['selected_columns'] = [mapping.get(x, x) if isinstance(x, str) else x for x in sel]

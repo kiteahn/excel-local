@@ -281,6 +281,20 @@ def unit_tests(directory):
         return subprocess.CompletedProcess([],0)
     with patch.object(app.subprocess,'run',side_effect=missing_result),patch.object(app.time,'sleep'):
         check('missing result retried once',app.bridge(dict(operation='inspect'),missing_dir,timeout=1)['value']==9 and missing_calls['main']==2)
+    com_busy_dir=directory/'retry-com-busy'
+    com_busy_dir.mkdir()
+    busy_calls={'main':0,'cleanup':0}
+    def com_busy_then_ok(command,**kwargs):
+        if command[-1]=='-CleanupOnly':
+            busy_calls['cleanup']+=1; return subprocess.CompletedProcess([],0)
+        busy_calls['main']+=1
+        if busy_calls['main']==1:
+            (com_busy_dir/'result.json').write_text(json.dumps({'ok':False,'retryable':True,'error':'RPC_E_CALL_REJECTED'},ensure_ascii=False),encoding='utf-8')
+            return subprocess.CompletedProcess([],1)
+        (com_busy_dir/'result.json').write_text(json.dumps({'ok':True,'value':11}),encoding='utf-8')
+        return subprocess.CompletedProcess([],0)
+    with patch.object(app.subprocess,'run',side_effect=com_busy_then_ok),patch.object(app.time,'sleep') as slept:
+        check('retryable COM busy error retried after cleanup',app.bridge(dict(operation='inspect'),com_busy_dir,timeout=1)['value']==11 and busy_calls=={'main':2,'cleanup':1} and slept.call_count==1)
     return source,reference
 
 

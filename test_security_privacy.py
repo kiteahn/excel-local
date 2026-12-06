@@ -150,6 +150,20 @@ def run_tests():
     app.cleanup_stale_work_dirs(max_age_seconds=0)
     check('Fake stale dir cleaned up', not fake_stale.exists())
 
+    # Underscore-adjacent PII & embedded header PII + deanonymize sort_by/filters
+    up_masked = ai_client.PrivacyGuard.anonymize_prompt('Loc CCCD_012345678901, MST_0312345678-001 va Email hr@abc.vn')
+    check('Underscore-adjacent PII masked in prompt',
+          '012345678901' not in up_masked and '0312345678-001' not in up_masked and 'hr@abc.vn' not in up_masked)
+    scols, smap = ai_client.PrivacyGuard.anonymize_columns(['Ma_NV', 'CCCD_012345678901', 'MST_0312345678-001'])
+    check('Embedded PII headers masked cleanly while plain headers stay intact',
+          scols[0] == 'Ma_NV' and scols[1].startswith('[COT_BAO_MAT_') and scols[2].startswith('[COT_BAO_MAT_'))
+    de_plan = ai_client.PrivacyGuard.deanonymize_plan(
+        {'action': 'filter', 'key': scols[1], 'value': '*', 'sort_by': scols[2], 'filters': [{'column': scols[1], 'value': '*'}]},
+        smap,
+    )
+    check('deanonymize_plan restores sort_by and filters columns',
+          de_plan['sort_by'] == 'MST_0312345678-001' and de_plan['filters'][0]['column'] == 'CCCD_012345678901')
+
     print(f'All {len(CHECKS)} security, privacy, and robustness checks passed successfully!')
     return CHECKS
 

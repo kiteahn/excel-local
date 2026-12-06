@@ -32,7 +32,17 @@ $startedAt = Get-Date
 $runId = $startedAt.ToString('yyyyMMdd-HHmmss')
 $work = Join-Path $root '.work'
 $logDir = Join-Path $work 'qa-logs'
-New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$qaTmpDir = Join-Path $work "qa-tmp-$runId"
+New-Item -ItemType Directory -Force -Path $logDir, $qaTmpDir | Out-Null
+$origTemp = $env:TEMP
+$origTmp = $env:TMP
+$origDontWriteBytecode = $env:PYTHONDONTWRITEBYTECODE
+$origUnbuffered = $env:PYTHONUNBUFFERED
+# Redirect TEMP/TMP to repo .work on D: and disable .pyc writes so low-space C: or commit pressure never causes Errno 28 / MemoryError.
+$env:TEMP = $qaTmpDir
+$env:TMP = $qaTmpDir
+$env:PYTHONDONTWRITEBYTECODE = '1'
+$env:PYTHONUNBUFFERED = '1'
 $logPath = Join-Path $logDir "run-$runId.log"
 $transcriptRows = New-Object System.Collections.Generic.List[object]
 
@@ -104,18 +114,20 @@ function Invoke-Suite([string]$group, [string]$name, [string[]]$arguments) {
     $suiteLog = Join-Path $logDir ("{0}-{1}.log" -f $runId, ($name -replace '[^A-Za-z0-9_.-]', '_'))
     $stopwatch = [Diagnostics.Stopwatch]::StartNew()
     if ($name -like '*.ps1') {
-        $output = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root $name) @arguments 2>&1
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root $name) @arguments 2>&1 | Out-File -LiteralPath $suiteLog -Encoding UTF8
     } else {
-        $output = & $script:python -X utf8 $name @arguments 2>&1
+        & $script:python -X utf8 $name @arguments 2>&1 | Out-File -LiteralPath $suiteLog -Encoding UTF8
     }
     $exit = $LASTEXITCODE
     $stopwatch.Stop()
-    $output | Out-File -LiteralPath $suiteLog -Encoding UTF8
-    $text = ($output | Out-String).Trim()
+    $text = if (Test-Path -LiteralPath $suiteLog) { (Get-Content -LiteralPath $suiteLog -Raw -Encoding UTF8) } else { '' }
+    if ($null -eq $text) { $text = '' }
+    $text = $text.Trim()
     $tail = ($text -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)
     $passed = $null
     $match = [regex]::Match($text, '"passed"\s*:\s*(\d+)')
     if ($match.Success) { $passed = [int]$match.Groups[1].Value }
+    $text = $null
     $row = [pscustomobject]@{
         Group   = $group
         Suite   = $name + $(if ($arguments.Count) { ' ' + ($arguments -join ' ') } else { '' })
@@ -127,6 +139,7 @@ function Invoke-Suite([string]$group, [string]$name, [string[]]$arguments) {
     $transcriptRows.Add($row)
     $state = if ($exit -eq 0) { 'PASS' } else { 'FAIL' }
     Write-Log ("{0,-6} {1} ({2}s){3} :: {4}" -f $state, $row.Suite, $row.Seconds, $(if ($null -ne $passed) { ", $passed check" } else { '' }), $tail)
+    [GC]::Collect()
 }
 
 $python = Get-PythonCommand
@@ -153,7 +166,8 @@ $windows = @(
 $server = @(
     @{ Name = 'test_local_server.py'; Args = @() },
     @{ Name = 'test_real_data_headless.py'; Args = @() },
-    @{ Name = 'test_server_ps1.ps1'; Args = @() }
+    @{ Name = 'test_server_ps1.ps1'; Args = @() },
+    @{ Name = 'test_web_ui_browser.py'; Args = @() }
 )
 $excel = @(
     @{ Name = 'test_headers.py'; Args = @() },
@@ -181,6 +195,14 @@ if ($SkipExcel) {
 } else {
     foreach ($suite in $excel) { Invoke-Suite '3-excel' $suite.Name $suite.Args }
 }
+
+if (Test-Path -LiteralPath $qaTmpDir) {
+    Remove-Item -LiteralPath $qaTmpDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+$env:TEMP = $origTemp
+$env:TMP = $origTmp
+$env:PYTHONDONTWRITEBYTECODE = $origDontWriteBytecode
+$env:PYTHONUNBUFFERED = $origUnbuffered
 
 $examplesAfter = Get-ExamplesState
 $orphans = @(Get-LeftoverOwnedExcel $ownedBefore)

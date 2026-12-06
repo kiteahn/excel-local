@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="icon" href="data:," />
   <title>Excel Local Lazy — Server Cục Bộ (SQLite + Auth)</title>
   <style>
     body { font-family: "Segoe UI", sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 24px; }
@@ -332,10 +333,12 @@ async function boot() {
   hasUsers = st.has_users;
   document.getElementById('authTitle').textContent = hasUsers ? 'Đăng nhập vào Server' : 'Khởi tạo tài khoản Admin đầu tiên';
   document.getElementById('authBtn').textContent = hasUsers ? 'Đăng nhập' : 'Tạo Admin & Đăng nhập';
-  try {
-    const me = await api('/api/auth/me');
-    onAuthed(me.user);
-  } catch (_) {}
+  if (hasUsers) {
+    try {
+      const sess = await api('/api/auth/session');
+      if (sess && sess.user) onAuthed(sess.user);
+    } catch (_) {}
+  }
 }
 async function submitAuth() {
   const username = document.getElementById('uName').value, password = document.getElementById('uPass').value;
@@ -1117,7 +1120,7 @@ function readMultiPreviewSig(kind, action = '') {
     return null;
   }
   if (!parsedPlan || typeof parsedPlan !== 'object' || Array.isArray(parsedPlan)) return null;
-  const isVerify = action === 'verify';
+  const needsRef = action === 'verify' || action === 'lookup';
   const refEl = document.getElementById('refSelect');
   const refVal = refEl ? refEl.value : '';
   const shEl = document.getElementById('srcSheet');
@@ -1128,12 +1131,12 @@ function readMultiPreviewSig(kind, action = '') {
     kind: 'batch',
     action,
     file_ids,
-    ref_file_id: isVerify ? (refVal ? Number(refVal) : null) : null,
+    ref_file_id: needsRef ? (refVal ? Number(refVal) : null) : null,
     plan: { ...parsedPlan, action },
     sheet: shEl ? (shEl.value || '') : '',
     header_row: Math.max(1, Number(hrEl ? hrEl.value : 1) || 1),
-    ref_sheet: isVerify && rshEl ? (rshEl.value || '') : '',
-    ref_header_row: isVerify ? Math.max(1, Number(rhrEl ? rhrEl.value : 1) || 1) : 1,
+    ref_sheet: needsRef && rshEl ? (rshEl.value || '') : '',
+    ref_header_row: needsRef ? Math.max(1, Number(rhrEl ? rhrEl.value : 1) || 1) : 1,
   });
 }
 function isMultiPreviewContextCurrent(meta) {
@@ -1430,7 +1433,7 @@ async function promoteRunToFile(id) {
       const shEl = document.getElementById('srcSheet');
       if (shEl && res.default_sheet && Array.from(shEl.options).some(o => o.value === res.default_sheet)) {
         shEl.value = res.default_sheet;
-        onSheetOrHeaderChange();
+        await onSheetOrHeaderChange('src');
       }
     }
     document.getElementById('jobMsg').textContent = `Đã đưa kết quả Run #${Number(id)} thành Tệp nguồn #${Number(res.id)} (${res.orig_name}).`;

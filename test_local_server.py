@@ -3008,6 +3008,105 @@ def run():
            and sum_prev[1][0] == 'c' and sum_prev[2][0] == 'a'
            and 'id="pbSortBy"' in ui_97 and 'id="pbLimit"' in ui_97 and 'id="pbFilter2Col"' in ui_97)
 
+        # S-99: Multi-sheet auto_heal persistence & underscore-adjacent PII masking in cloud-preview
+        import openpyxl as _oxl99
+        wb99 = _oxl99.Workbook()
+        ws99_0 = wb99.active
+        ws99_0.title = 'HuongDan'
+        ws99_0.append(['Thong_tin', 'Gia_tri'])
+        ws99_0.append(['Note', 'OK'])
+        ws99_1 = wb99.create_sheet('DuLieu')
+        ws99_1.append(['BANNER'])
+        ws99_1.append(['Ma', None, 'CCCD_012345678901', 'Luong'])
+        ws99_1.merge_cells('A2:B2')
+        ws99_1.append(['NV1', 'X', '012345678901', 100])
+        ws99_1.append(['NV2', 'Y', '098765432109', 200])
+        bio99 = io.BytesIO()
+        wb99.save(bio99)
+        up99 = client.post('/api/files/upload?auto_heal=true', files={'file': ('multi99.xlsx', bio99.getvalue(), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')})
+        f99 = up99.json()
+        smp99 = client.get(f"/api/files/{f99['id']}/sample?sheet=DuLieu&header_row=2&limit=10")
+        cpv99 = client.post('/api/ai/cloud-preview', json={
+            'source_file_id': f99['id'], 'sheet': 'DuLieu', 'header_row': 2,
+            'prompt': 'Loc CCCD_012345678901 MST_0312345678-001', 'engine_mode': 'cloud',
+        })
+        cpv99_j = cpv99.json()
+        ok('S-99 multi-sheet auto_heal persists across clean sheet 0 and PrivacyGuard masks underscore-adjacent PII',
+           up99.status_code == 200 and f99['auto_heal'] is True
+           and smp99.status_code == 200 and smp99.json()['header_row'] == 2
+           and smp99.json()['headers'][:2] == ['Ma', 'Ma_phụ']
+           and cpv99.status_code == 200
+           and '012345678901' not in json.dumps(cpv99_j) and '0312345678-001' not in json.dumps(cpv99_j))
+
+        # S-100: Semicolon CSV sanitize/XLSX dialect preservation (dedupe_remove) + summary trailing signature skip
+        semi_raw = (
+            '\ufeffMa;Ten;Note\r\n'
+            'K1;Nguyen An;=cmd|calc\r\n'
+            'K2;Nguyen An;=cmd|calc\r\n'
+            'K3;Tran Binh;OK\r\n'
+        ).encode('utf-8')
+        f100 = client.post('/api/files/upload', files={'file': ('semi100.csv', semi_raw, 'text/csv')}).json()['id']
+        dp100_resp = client.post('/api/jobs/dedupe-remove/preview', json={
+            'source_file_id': f100, 'key': 'Ten', 'keep': {'G001': {'rows': [2, 3], 'keep': 2}},
+        })
+        assert dp100_resp.status_code == 200, dp100_resp.text
+        dp100 = dp100_resp.json()
+        dx100 = client.post('/api/jobs/execute', json={'run_id': dp100['run_id'], 'approval_token': dp100['approval_token']})
+        dl100_csv = client.get(f"/api/runs/{dp100['run_id']}/download").content.decode('utf-8-sig')
+        dl100_rows = list(csv.reader(io.StringIO(dl100_csv)))
+        semi_san_direct = excel_app.sanitize_split_csv_bytes(semi_raw).decode('utf-8-sig')
+        semi_san_rows = list(csv.reader(io.StringIO(semi_san_direct), delimiter=';'))
+        dl100_xlsx = client.get(f"/api/runs/{dp100['run_id']}/download?format=xlsx").content
+        import openpyxl as _oxl100
+        wb100 = _oxl100.load_workbook(io.BytesIO(dl100_xlsx), data_only=False)
+        ws100 = wb100.active
+        f100_foot = _csv_bytes([
+            ['Stt', 'Khoa', 'Tien'], ['1', 'IT', '100'], ['2', 'IT', '200'], ['Người lập biểu', '', ''],
+        ])
+        id100_foot = client.post('/api/files/upload', files={'file': ('foot100.csv', f100_foot, 'text/csv')}).json()['id']
+        pv100_f = client.post('/api/jobs/preview', json={
+            'source_file_id': id100_foot, 'plan': {'action': 'summary', 'key': 'Khoa', 'value': 'Tien', 'agg': 'sum'},
+        })
+        ok('S-100 semicolon CSV download & XLSX preserve delimiter while neutralizing cells + summary skips signature footer',
+           dx100.status_code == 200
+           and len(dl100_rows) == 3 and len(dl100_rows[1]) == 3 and dl100_rows[1][2] == "'=cmd|calc"
+           and len(semi_san_rows) == 4 and len(semi_san_rows[1]) == 3 and semi_san_rows[1][2] == "'=cmd|calc"
+           and ws100.max_column == 3 and ws100.cell(2, 3).data_type == 's' and ws100.cell(2, 3).value == '=cmd|calc'
+           and pv100_f.status_code == 200 and pv100_f.json()['stats']['independent_total'] == '300')
+
+        # S-101: v3.1 chunked upload limit guard returns 413/400 with zero partial files left on disk
+        orig_max_up = local_server.MAX_UPLOAD_BYTES
+        orig_chunk_up = local_server.UPLOAD_CHUNK_BYTES
+        user_up_dir_101 = data_dir / 'uploads' / '1'
+        before_up_101 = set(user_up_dir_101.iterdir()) if user_up_dir_101.is_dir() else set()
+        try:
+            local_server.MAX_UPLOAD_BYTES = 1024
+            local_server.UPLOAD_CHUNK_BYTES = 256
+            big_csv_101 = b'A,B\n' + (b'1234567890,abcdefghij\n' * 120)
+            r_big_101 = client.post('/api/files/upload', files={'file': ('oversize.csv', big_csv_101, 'text/csv')})
+            r_empty_101 = client.post('/api/files/upload', files={'file': ('empty.csv', b'', 'text/csv')})
+        finally:
+            local_server.MAX_UPLOAD_BYTES = orig_max_up
+            local_server.UPLOAD_CHUNK_BYTES = orig_chunk_up
+        after_up_101 = set(user_up_dir_101.iterdir()) if user_up_dir_101.is_dir() else set()
+        ok('S-101 chunked upload enforces MAX_UPLOAD_BYTES (413) & empty (400) with zero partial files left',
+           r_big_101.status_code == 413 and r_empty_101.status_code == 400
+           and after_up_101 == before_up_101)
+
+        # S-102: v3.1 disk-streamed ZIP download cleans temp dlzip-*.zip after response + UI chaining/batch-lookup guards
+        tmp_dir_102 = data_dir / 'tmp'
+        dl_zip_102 = client.get(f"/api/runs/{bpv_sum_j['run_id']}/download")
+        leftover_dlzips = list(tmp_dir_102.glob('dlzip-*.zip'))
+        with zipfile.ZipFile(io.BytesIO(dl_zip_102.content)) as zf_102:
+            znames_102 = zf_102.namelist()
+        ok('S-102 streamed ZIP download serves valid archive, cleans temp dlzip-*.zip & UI fixes present',
+           dl_zip_102.status_code == 200
+           and 'application/zip' in dl_zip_102.headers.get('content-type', '')
+           and 'batch_summary.json' in znames_102
+           and not leftover_dlzips
+           and "onSheetOrHeaderChange('src')" in ui_97
+           and "action === 'verify' || action === 'lookup'" in ui_97)
+
     excel_app.WORK = orig_work
     print(f'\nAll {len(CHECKS)} local-server checks passed.')
 
