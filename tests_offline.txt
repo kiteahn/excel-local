@@ -49,3 +49,4 @@ test_verify_cache.py
 test_usage_stats.py
 test_avg_summary.py
 test_verify_reconcile.py
+test_sort_topn_filter.py

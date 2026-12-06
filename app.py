@@ -938,12 +938,66 @@ def _pack_selected_columns(cols):
     return ', '.join(clean)
 
 
+def _validate_sort_and_limit(plan, source, action):
+    """Validate F5 filters / sort_by / sort_order / limit on summary & filter."""
+    if action == 'filter' and plan.get('filters') is not None:
+        raw_filters = plan.get('filters')
+        if not isinstance(raw_filters, list):
+            raise ValueError('Danh sách điều kiện lọc phụ (filters) phải là mảng đối tượng.')
+        if len(raw_filters) > 10:
+            raise ValueError('Tối đa 10 điều kiện lọc phụ trong một kế hoạch.')
+        norm_filters = []
+        for idx, item in enumerate(raw_filters, 1):
+            if not isinstance(item, dict):
+                raise ValueError(f'Điều kiện lọc phụ #{idx} phải là đối tượng.')
+            col_raw = str(item.get('column') or '').strip()
+            val_raw = str(item.get('value') or '').strip()
+            if not col_raw or not val_raw:
+                raise ValueError(f'Điều kiện lọc phụ #{idx} cần đủ tên cột và giá trị lọc.')
+            matched = col_raw if col_raw in source['headers'] else ai_client.fuzzy_match_column(col_raw, source['headers'])
+            if matched not in source['headers']:
+                raise ValueError(f'Cột lọc phụ "{col_raw}" không tồn tại trong nguồn.')
+            norm_filters.append({'column': matched, 'value': val_raw})
+        plan['filters'] = norm_filters
+
+    sort_by_raw = str(plan.get('sort_by') or '').strip() if plan.get('sort_by') is not None else ''
+    if sort_by_raw:
+        if action == 'filter':
+            matched = sort_by_raw if sort_by_raw in source['headers'] else ai_client.fuzzy_match_column(sort_by_raw, source['headers'])
+            if matched not in source['headers']:
+                raise ValueError(f'Cột sắp xếp "{sort_by_raw}" không tồn tại trong nguồn.')
+            plan['sort_by'] = matched
+        elif action == 'summary':
+            agg = plan.get('agg', 'sum')
+            val_cols = []
+            if plan.get('value'):
+                val_cols.append(plan['value'])
+            val_cols.extend(_parse_selected_columns(plan.get('selected_columns'), source['headers']))
+            valid_aliases = {'key', 'Nhom_chuan_hoa', 'count', 'So_dong', 'value', 'Tong', 'Trung_binh', 'Nho_nhat', 'Lon_nhat'} | set(val_cols)
+            if sort_by_raw not in valid_aliases:
+                raise ValueError(f'Trường sắp xếp "{sort_by_raw}" không hợp lệ cho tổng hợp.')
+            if agg == 'count' and sort_by_raw in ('value', 'Tong', 'Trung_binh', 'Nho_nhat', 'Lon_nhat'):
+                raise ValueError('Tổng hợp đếm (count) chỉ sắp xếp theo nhóm hoặc số dòng (key / count).')
+            plan['sort_by'] = sort_by_raw
+
+    if plan.get('sort_order') not in (None, ''):
+        so = str(plan['sort_order']).strip().lower()
+        if so not in ('asc', 'desc'):
+            raise ValueError("Thứ tự sắp xếp chỉ nhận 'asc' hoặc 'desc'.")
+        plan['sort_order'] = so
+
+    if plan.get('limit') is not None and plan.get('limit') != '':
+        lim = plan['limit']
+        if isinstance(lim, bool) or not isinstance(lim, int) or lim < 1 or lim > 20000:
+            raise ValueError('Giới hạn số dòng (limit / Top N) phải là số nguyên từ 1 đến 20.000.')
+
+
 def validate_plan(plan, source, reference=None, allow_clarify=False):
-    allowed = {'action', 'key', 'value', 'ref_key', 'ref_value', 'message', 'lenient_numbers', 'allow_dates', 'provider', 'clean_output', 'engine_used', 'condition', 'selected_columns', 'agg', 'threshold', 'fold_diacritics', 'keep'}
+    allowed = {'action', 'key', 'value', 'ref_key', 'ref_value', 'message', 'lenient_numbers', 'allow_dates', 'provider', 'clean_output', 'engine_used', 'condition', 'selected_columns', 'agg', 'threshold', 'fold_diacritics', 'keep', 'filters', 'sort_by', 'sort_order', 'limit'}
     if not isinstance(plan, dict) or set(plan) - allowed:
         raise ValueError('Kế hoạch chứa trường không được phép.')
-    for k in ('action', 'key', 'value', 'ref_key', 'ref_value', 'message', 'engine_used', 'condition'):
-        if k in plan:
+    for k in ('action', 'key', 'value', 'ref_key', 'ref_value', 'message', 'engine_used', 'condition', 'sort_by', 'sort_order'):
+        if k in plan and plan.get(k) is not None:
             val = plan.get(k, '')
             if not isinstance(val, str) or len(val) > 2000:
                 raise ValueError(f'Tham số kế hoạch {k} phải là chuỗi ngắn.')
@@ -1136,6 +1190,7 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
         else:
             plan['selected_columns'] = ''
         plan['key'] = ', '.join(group_cols)
+        _validate_sort_and_limit(plan, source, 'summary')
         return plan
     if action == 'lookup' and (',' in str(plan.get('key') or '') or ',' in str(plan.get('ref_key') or '')):
         # F1 multi-key lookup: paired key columns on both sides,
@@ -1207,6 +1262,7 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
             if resolved:
                 plan['selected_columns'] = _pack_selected_columns(resolved)
                 plan['ref_key'] = ', '.join(resolved)[:2000]
+        _validate_sort_and_limit(plan, source, 'filter')
         return plan
     if action == 'summary':
         if plan.get('value') not in source['headers']:
@@ -1274,6 +1330,8 @@ def validate_plan(plan, source, reference=None, allow_clarify=False):
         plan['selected_columns'] = _pack_selected_columns(resolved)
         plan['value'] = ''
         plan['ref_value'] = ''
+    if action in ('summary', 'filter'):
+        _validate_sort_and_limit(plan, source, action)
     return plan
 
 
@@ -2053,6 +2111,27 @@ def _prepare_lookup(source, reference, plan, rows, keys, stats, helper):
     return headers, formulas, stats, sheets
 
 
+def _order_summary_keys(raw_keys, counts, value_score_fn, plan):
+    ordered = list(raw_keys)
+    sort_by = str(plan.get('sort_by') or '').strip()
+    limit = plan.get('limit')
+    has_limit = isinstance(limit, int) and not isinstance(limit, bool) and limit > 0
+    if not sort_by and not has_limit:
+        return ordered
+    sort_key = sort_by or 'value'
+    sort_order = str(plan.get('sort_order') or ('desc' if (has_limit or sort_key != 'key') else 'asc')).strip().lower()
+    desc = sort_order == 'desc'
+    if sort_key in ('key', 'Nhom_chuan_hoa'):
+        ordered.sort(key=lambda k: unicodedata.normalize('NFC', str(k)).casefold(), reverse=desc)
+    elif sort_key in ('count', 'So_dong'):
+        ordered.sort(key=lambda k: counts[k], reverse=desc)
+    else:
+        ordered.sort(key=lambda k: value_score_fn(k, sort_key), reverse=desc)
+    if has_limit:
+        ordered = ordered[:limit]
+    return ordered
+
+
 def _prepare_summary_ext(source, plan, rows, keys, stats, helper, lenient_nums, dot_thousands):
     """F3 generalized summary: composite group keys (already joined in
     `keys` by prepare_sheets), several value columns sharing one
@@ -2084,9 +2163,16 @@ def _prepare_summary_ext(source, plan, rows, keys, stats, helper, lenient_nums, 
     label = {'sum': 'Tong', 'avg': 'Trung_binh', 'min': 'Nho_nhat', 'max': 'Lon_nhat'}[agg] if agg != 'count' else ''
     headers = ['Nhom_chuan_hoa', 'So_dong'] + [f'{label}_{c}' for c in value_cols]
     fn = {'sum': 'SUM', 'avg': 'AVERAGE', 'min': 'MIN', 'max': 'MAX'}[agg] if agg != 'count' else ''
+    def _ext_score(k, col_name):
+        if agg == 'count' or not value_cols:
+            return counts[k]
+        j = value_cols.index(col_name) if col_name in value_cols else 0
+        vals = grouped[k][j]
+        return {'sum': sum(vals), 'avg': sum(vals) / len(vals), 'min': min(vals), 'max': max(vals)}[agg]
+    ordered_keys = _order_summary_keys(counts.keys(), counts, _ext_score, plan)
     formulas = []
     out_rows = []
-    for i, key in enumerate(counts, 2):
+    for i, key in enumerate(ordered_keys, 2):
         out_rows.append([key] + [None] * (1 + len(value_cols)))
         first = len(table) + 1
         block = list(zip(*(grouped[key][j] for j in range(len(value_cols))))) if value_cols else [()] * counts[key]
@@ -2102,9 +2188,11 @@ def _prepare_summary_ext(source, plan, rows, keys, stats, helper, lenient_nums, 
                              'formula': f"=IF({guard},{fn}('{helper}'!${letter}${first}:${letter}${last}),NA())",
                              'expected': float(expected)})
     helper_sheet = {'name': helper, 'rows': table, 'formulas': [], 'formats': []}
-    primary_total = sum(sum(grouped[k][0]) for k in counts) if value_cols else Decimal(0)
-    stats.update(groups=len(counts), independent_total=str(primary_total), agg=agg,
+    primary_total = sum(sum(grouped[k][0]) for k in ordered_keys) if value_cols else Decimal(0)
+    stats.update(groups=len(ordered_keys), independent_total=str(primary_total), agg=agg,
                  group_columns=plan.get('key', ''), value_columns=', '.join(value_cols))
+    if len(ordered_keys) != len(counts):
+        stats['groups_before_limit'] = len(counts)
     return headers, out_rows, formulas, helper_sheet
 
 
@@ -2138,8 +2226,11 @@ def _prepare_summary(source, plan, rows, keys, stats, helper, lenient_nums, dot_
     stats['total_rows_skipped'] = skipped_total_rows
     agg = plan.get('agg', 'sum')
     headers = ['Nhom_chuan_hoa', 'So_dong', 'Trung_binh' if agg == 'avg' else 'Tong']
+    def _legacy_score(k, _col):
+        return (totals[k] / counts[k]) if agg == 'avg' else totals[k]
+    ordered_keys = _order_summary_keys(totals.keys(), counts, _legacy_score, plan)
     rows = []
-    for i, key in enumerate(totals, 2):
+    for i, key in enumerate(ordered_keys, 2):
         number(totals[key], lenient=lenient_nums, dot_thousands=dot_thousands)
         rows.append([key, None, None])
         first = len(table) + 1
@@ -2152,26 +2243,89 @@ def _prepare_summary(source, plan, rows, keys, stats, helper, lenient_nums, dot_
             {'row': i, 'col': 3, 'formula': f'=IF({guard},AVERAGE({values}),NA())' if agg == 'avg' else f'=IF({guard},SUM({values}),NA())', 'expected': (float(totals[key]) / counts[key]) if agg == 'avg' else float(totals[key])},
         ])
     helper_sheet = {'name': helper, 'rows': table, 'formulas': [], 'formats': []}
-    stats.update(groups=len(totals), independent_total=str(sum(totals.values())), agg=agg)
+    stats.update(groups=len(ordered_keys), independent_total=str(sum(totals[k] for k in ordered_keys)), agg=agg)
+    if len(ordered_keys) != len(totals):
+        stats['groups_before_limit'] = len(totals)
     return headers, rows, formulas, helper_sheet
 
 
+def _match_filter_cell(raw_val, crit, lenient_nums=False, dot_thousands=None):
+    crit = str(crit or '').strip()
+    num_match = re.match(r'^([><!=]=?)\s*([+-]?[0-9]+(?:[\.,][0-9]+)?)$', crit)
+    is_not_empty = crit in ('*', '[khác rỗng]', 'khác rỗng', 'không trống', 'khac rong', 'khong trong')
+    if is_not_empty:
+        if raw_val is None:
+            return False
+        s_val = str(raw_val).strip()
+        return bool(s_val and s_val.lower() not in ('-', 'none', 'null', 'không', 'k'))
+    if num_match:
+        op, target_str = num_match.groups()
+        target_val = float(target_str.replace(',', '.'))
+        try:
+            c_num = float(str(raw_val).replace(',', '.'))
+        except (ValueError, TypeError):
+            try:
+                c_num = float(number(raw_val, lenient=lenient_nums, dot_thousands=dot_thousands))
+            except Exception:
+                return False
+        if op == '>': return c_num > target_val
+        if op == '>=': return c_num >= target_val
+        if op == '<': return c_num < target_val
+        if op == '<=': return c_num <= target_val
+        if op in ('==', '='): return c_num == target_val
+        return c_num != target_val
+    if raw_val is None:
+        return False
+    keywords = [unicodedata.normalize('NFC', k.strip().lower()) for k in re.split(r'[,;\n/]', crit) if k.strip()]
+    cell_clean = unicodedata.normalize('NFC', str(raw_val).strip().lower())
+    return any(kw in cell_clean for kw in keywords)
+
+
+def _sort_cell_key(val, lenient_nums=False, dot_thousands=None):
+    if isinstance(val, bool):
+        return (1, str(val).casefold())
+    if isinstance(val, (int, float)) and math.isfinite(val):
+        return (0, float(val))
+    text = str(val).strip()
+    if not (text.isdigit() and len(text) > 1 and text.startswith('0')):
+        try:
+            return (0, float(number(val, lenient=lenient_nums, dot_thousands=dot_thousands)))
+        except Exception:
+            pass
+    return (1, unicodedata.normalize('NFC', text).casefold())
+
+
+def _sort_rows_with_indices(rows, indices, col_idx, desc=False, lenient_nums=False, dot_thousands=None):
+    nums, texts, blank = [], [], []
+    for r, idx in zip(rows, indices):
+        v = r[col_idx] if col_idx < len(r) else None
+        if v is None or str(v).strip() == '':
+            blank.append((r, idx))
+            continue
+        is_num, sort_v = _sort_cell_key(v, lenient_nums, dot_thousands)
+        if is_num == 0:
+            nums.append((sort_v, r, idx))
+        else:
+            texts.append((sort_v, r, idx))
+    nums.sort(key=lambda t: t[0], reverse=bool(desc))
+    texts.sort(key=lambda t: t[0], reverse=bool(desc))
+    ordered = [(r, idx) for _, r, idx in nums] + [(r, idx) for _, r, idx in texts] + blank
+    return [p[0] for p in ordered], [p[1] for p in ordered]
+
+
 def _prepare_filter(source, plan, rows, stats, key_col):
-    """Filter branch of prepare_sheets: match rows against the
-    criteria (numeric comparison, non-empty marker, or keyword
-    list) and optionally project selected columns."""
+    """Filter branch of prepare_sheets: match rows against single or
+    multiple criteria, optionally sort and take top-N, and project
+    selected columns."""
     crit = str(plan.get('value', '')).strip()
+    lenient_nums = bool(plan.get('lenient_numbers', False))
+    dot_thousands = _vn_dot_thousands() if lenient_nums else None
+    extra_filters = [
+        (source['headers'].index(f['column']), f['value'])
+        for f in (plan.get('filters') or [])
+    ]
     filtered_rows = []
     filtered_indices = []
-
-    # 1. Numeric comparison: > 8, >= 8.0, < 5, <= 5, == 10, != 0
-    num_match = re.match(r'^([><!=]=?)\s*([0-9]+(?:[\.,][0-9]+)?)$', crit)
-
-    # 2. Non-empty check
-    is_not_empty = crit in ('*', '[khác rỗng]', 'khác rỗng', 'không trống', 'khac rong', 'khong trong')
-
-    # 3. Comma-separated keywords
-    keywords = [unicodedata.normalize('NFC', k.strip().lower()) for k in re.split(r'[,;\n/]', crit) if k.strip()]
 
     for orig_i, row in enumerate(rows):
         # Skip completely blank rows
@@ -2183,36 +2337,32 @@ def _prepare_filter(source, plan, rows, stats, key_col):
         if len(non_empty_cells) <= 2 and any(any(sig in c.lower() for sig in ['người lập biểu', 'trưởng khoa', 'hiệu trưởng', 'giám đốc', 'ngày ... tháng', 'ngày   tháng']) for c in non_empty_cells):
             continue
 
-        raw_val = row[key_col]
-        matched = False
-
-        if is_not_empty:
-            if raw_val is not None:
-                s_val = str(raw_val).strip()
-                if s_val and s_val.lower() not in ('-', 'none', 'null', 'không', 'k'):
-                    matched = True
-        elif num_match:
-            op, target_str = num_match.groups()
-            target_val = float(target_str.replace(',', '.'))
-            try:
-                c_num = float(str(raw_val).replace(',', '.'))
-                if op == '>': matched = (c_num > target_val)
-                elif op == '>=': matched = (c_num >= target_val)
-                elif op == '<': matched = (c_num < target_val)
-                elif op == '<=': matched = (c_num <= target_val)
-                elif op in ('==', '='): matched = (c_num == target_val)
-                elif op == '!=': matched = (c_num != target_val)
-            except (ValueError, TypeError):
-                matched = False
-        else:
-            if raw_val is not None:
-                cell_clean = unicodedata.normalize('NFC', str(raw_val).strip().lower())
-                if any(kw in cell_clean for kw in keywords):
-                    matched = True
-
-        if matched:
+        if _match_filter_cell(row[key_col], crit, lenient_nums, dot_thousands) and all(
+            _match_filter_cell(row[fc_idx], f_val, lenient_nums, dot_thousands)
+            for fc_idx, f_val in extra_filters
+        ):
             filtered_rows.append(list(row[:len(source['headers'])]))
             filtered_indices.append(orig_i)
+
+    matched_before_limit = len(filtered_rows)
+    if plan.get('sort_by'):
+        sort_idx = source['headers'].index(plan['sort_by'])
+        sort_desc = str(plan.get('sort_order') or 'asc').strip().lower() == 'desc'
+        filtered_rows, filtered_indices = _sort_rows_with_indices(
+            filtered_rows, filtered_indices, sort_idx,
+            desc=sort_desc, lenient_nums=lenient_nums, dot_thousands=dot_thousands,
+        )
+        stats.update(sort_by=plan['sort_by'], sort_order='desc' if sort_desc else 'asc')
+
+    lim = plan.get('limit')
+    if isinstance(lim, int) and not isinstance(lim, bool) and lim > 0:
+        filtered_rows = filtered_rows[:lim]
+        filtered_indices = filtered_indices[:lim]
+        stats['limit'] = lim
+        if len(filtered_rows) != matched_before_limit:
+            stats['matched_before_limit'] = matched_before_limit
+    if extra_filters:
+        stats['extra_filters'] = len(extra_filters)
 
     sel = plan.get('selected_columns') or plan.get('ref_key')
     selected_cols = []

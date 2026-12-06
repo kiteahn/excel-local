@@ -159,6 +159,15 @@
           <input id="pbCols" placeholder="Để trống nếu dùng mặc định" oninput="onPbColsInput()" />
           <div id="pbColChips" class="chips"></div>
         </div>
+        <div id="pbFilter2Wrap" class="row hidden" style="margin-top:6px;">
+          <div class="col"><label>Lọc phụ (VÀ cột thứ 2 — tùy chọn)</label><select id="pbFilter2Col" onchange="pbExtraFiltersTail=[];syncPlanFromBuilder()"></select></div>
+          <div class="col"><label>Điều kiện lọc phụ</label><input id="pbFilter2Val" placeholder="VD: >= 100 hoặc Hà Nội" oninput="syncPlanFromBuilder()" /></div>
+        </div>
+        <div id="pbSortWrap" class="row hidden" style="margin-top:6px;">
+          <div class="col"><label>Sắp xếp kết quả theo</label><select id="pbSortBy" onchange="syncPlanFromBuilder()"></select></div>
+          <div style="width:160px;"><label>Thứ tự</label><select id="pbSortOrder" onchange="syncPlanFromBuilder()"><option value="desc">Giảm dần (desc)</option><option value="asc">Tăng dần (asc)</option></select></div>
+          <div style="width:140px;"><label>Giới hạn Top N</label><input id="pbLimit" type="number" min="1" max="20000" placeholder="Tất cả" oninput="syncPlanFromBuilder()" /></div>
+        </div>
         <div class="row" style="margin-top:8px;gap:16px;align-items:center;">
           <label id="pbLenientWrap" style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;font-weight:500;">
             <input id="pbLenient" type="checkbox" checked onchange="syncPlanFromBuilder()" style="width:auto;" /> Đọc số linh hoạt VN (8,5 · 500.000 đ)
@@ -261,13 +270,38 @@
         </div>
         <div id="adminMsg" class="msg"></div>
         <div id="adminUsers" style="margin-top:12px;"></div>
+        <div id="adminAiSettings" style="margin-top:16px;border-top:1px solid #e2e8f0;padding-top:12px;">
+          <h3 style="margin:0 0 8px 0;font-size:15px;">Cấu hình AI &amp; Khóa Cloud (chỉ Admin · mã hóa DPAPI)</h3>
+          <div class="row">
+            <div class="col"><label>Động cơ mặc định</label><select id="admAiProvider"><option value="ollama">ollama (Local 127.0.0.1)</option><option value="heuristic">heuristic (0ms offline)</option><option value="smart">smart (Cloud Router)</option><option value="smart_local">smart_local (Cloud + Ollama fallback)</option><option value="gemini">gemini</option><option value="groq">groq</option><option value="openai">openai</option><option value="openrouter">openrouter</option></select></div>
+            <div class="col"><label>Model OpenAI / Custom</label><input id="admOpenaiModel" placeholder="gpt-4o-mini" /></div>
+            <div class="col"><label>Endpoint OpenAI / Custom</label><input id="admOpenaiBaseUrl" placeholder="https://api.openai.com/v1" /></div>
+          </div>
+          <div class="row" style="margin-top:6px;gap:16px;align-items:center;">
+            <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input id="admVnDot" type="checkbox" style="width:auto;" /> Số VN dấu chấm nghìn (500.000 = 500 nghìn)</label>
+            <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input id="admAutoFallback" type="checkbox" style="width:auto;" /> Tự dự phòng về Ollama local khi lỗi</label>
+          </div>
+          <div class="row" style="margin-top:8px;">
+            <div class="col"><label>Gemini API Key <span id="admBadgeGemini" class="pill"></span></label><div class="row" style="gap:4px;"><input id="admKeyGemini" type="password" placeholder="Nhập mới để cập nhật" /><button class="sec" type="button" onclick="clearAdminAiKey('gemini')">Xóa</button></div></div>
+            <div class="col"><label>Groq API Key <span id="admBadgeGroq" class="pill"></span></label><div class="row" style="gap:4px;"><input id="admKeyGroq" type="password" placeholder="Nhập mới để cập nhật" /><button class="sec" type="button" onclick="clearAdminAiKey('groq')">Xóa</button></div></div>
+          </div>
+          <div class="row" style="margin-top:6px;">
+            <div class="col"><label>OpenAI API Key <span id="admBadgeOpenai" class="pill"></span></label><div class="row" style="gap:4px;"><input id="admKeyOpenai" type="password" placeholder="Nhập mới để cập nhật" /><button class="sec" type="button" onclick="clearAdminAiKey('openai')">Xóa</button></div></div>
+            <div class="col"><label>OpenRouter API Key <span id="admBadgeOpenrouter" class="pill"></span></label><div class="row" style="gap:4px;"><input id="admKeyOpenrouter" type="password" placeholder="Nhập mới để cập nhật" /><button class="sec" type="button" onclick="clearAdminAiKey('openrouter')">Xóa</button></div></div>
+          </div>
+          <div class="row" style="margin-top:10px;align-items:center;">
+            <button type="button" onclick="saveAdminAiSettings()">Lưu cài đặt AI</button>
+            <span id="admAiInfo" style="font-size:12px;color:#475569;"></span>
+          </div>
+          <div id="admAiMsg" class="msg"></div>
+        </div>
       </div>
     </div>
   </div>
 </div>
 
 <script>
-let hasUsers = true, lastPreview = null, execBusy = false, loadedRuns = [], runsPollTimer = null, wasAnyRunning = false, loadedTemplates = [], loadedFiles = [], activeF6b = null, f6bPanelSeq = 0, f6bPreviewSeq = 0, multiPreviewSeq = 0, pendingMultiMeta = null, singlePreviewSeq = 0, pendingSingleMeta = null, proposeSeq = 0, pendingCloudApproval = null, lastF6bReturnKey = null, currentUser = null, activeSrcHeaders = null, activeRefHeaders = null, lastProposed = null, pbSelectedCols = [];
+let hasUsers = true, lastPreview = null, execBusy = false, loadedRuns = [], runsPollTimer = null, wasAnyRunning = false, loadedTemplates = [], loadedFiles = [], activeF6b = null, f6bPanelSeq = 0, f6bPreviewSeq = 0, multiPreviewSeq = 0, pendingMultiMeta = null, singlePreviewSeq = 0, pendingSingleMeta = null, proposeSeq = 0, pendingCloudApproval = null, lastF6bReturnKey = null, currentUser = null, activeSrcHeaders = null, activeRefHeaders = null, lastProposed = null, pbSelectedCols = [], pbExtraFiltersTail = [];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(url, opts={}) {
   const { timeoutMs = 30000, ...fetchOpts } = opts;
@@ -320,6 +354,7 @@ function onAuthed(user) {
   if (user.role === 'admin') {
     document.getElementById('adminTabBtn').classList.remove('hidden');
     loadAdminUsers();
+    loadAdminAiSettings();
   }
   refreshAll();
 }
@@ -479,12 +514,31 @@ function toggleKeyChip(idx) {
   renderKeyChips();
   syncPlanFromBuilder();
 }
+function _fillSortAndFilterCols(hdrs, act, prevSort = '', prevF2Col = '') {
+  const f2Sel = document.getElementById('pbFilter2Col');
+  if (f2Sel) {
+    const keepF2 = prevF2Col || '';
+    f2Sel.innerHTML = '<option value="">-- Không lọc phụ --</option>' + (hdrs || []).map(h => `<option value="${esc(h)}">${esc(h)}</option>`).join('');
+    f2Sel.value = (hdrs || []).includes(keepF2) ? keepF2 : '';
+  }
+  const sbSel = document.getElementById('pbSortBy');
+  if (sbSel) {
+    const opts = act === 'summary'
+      ? [['', '-- Mặc định --'], ['value', 'Giá trị tổng hợp'], ['count', 'Số dòng'], ['key', 'Nhóm chuẩn hóa']]
+      : [['', '-- Mặc định --']].concat((hdrs || []).map(h => [h, h]));
+    sbSel.innerHTML = opts.map(([v, lbl]) => `<option value="${esc(v)}">${esc(lbl)}</option>`).join('');
+    const keepSort = prevSort || '';
+    sbSel.value = opts.some(([v]) => v === keepSort) ? keepSort : '';
+  }
+}
 function syncBuilderVisibility() {
   const act = document.getElementById('pbAction').value;
   const show = (id, yes) => { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', !yes); };
   show('pbValueWrap', act === 'summary');
   show('pbAggWrap', act === 'summary');
   show('pbFilterWrap', act === 'filter');
+  show('pbFilter2Wrap', act === 'filter');
+  show('pbSortWrap', act === 'filter' || act === 'summary');
   show('pbRefKeyWrap', act === 'lookup' || act === 'verify');
   show('pbRefValWrap', act === 'lookup');
   show('pbExtraKeysWrap', act === 'summary' || act === 'lookup');
@@ -525,6 +579,12 @@ function syncPlanFromBuilder() {
   } else if (act === 'filter') {
     plan.value = String(document.getElementById('pbFilterVal').value || '*').trim() || '*';
     if (colsPayload) plan.selected_columns = colsPayload;
+    const f2c = document.getElementById('pbFilter2Col') ? document.getElementById('pbFilter2Col').value : '';
+    const f2v = document.getElementById('pbFilter2Val') ? document.getElementById('pbFilter2Val').value.trim() : '';
+    const flts = [];
+    if (f2c && f2v) flts.push({ column: f2c, value: f2v });
+    if (pbExtraFiltersTail.length) flts.push(...pbExtraFiltersTail);
+    if (flts.length) plan.filters = flts;
   } else if (act === 'lookup') {
     const rk = document.getElementById('pbRefKey').value || '';
     const extraRK = document.getElementById('pbExtraRefKeys')
@@ -549,6 +609,16 @@ function syncPlanFromBuilder() {
   if (lenEl && act === 'summary') plan.lenient_numbers = !!lenEl.checked;
   if (dtEl && ['summary', 'lookup', 'verify', 'scan', 'split'].includes(act)) plan.allow_dates = !!dtEl.checked;
   if (coEl && ['summary', 'lookup', 'filter', 'clean'].includes(act)) plan.clean_output = !!coEl.checked;
+  if (act === 'filter' || act === 'summary') {
+    const sb = document.getElementById('pbSortBy') ? document.getElementById('pbSortBy').value : '';
+    const so = document.getElementById('pbSortOrder') ? document.getElementById('pbSortOrder').value : 'desc';
+    const limRaw = document.getElementById('pbLimit') ? Number(document.getElementById('pbLimit').value) : 0;
+    if (sb) { plan.sort_by = sb; plan.sort_order = so || 'desc'; }
+    if (Number.isInteger(limRaw) && limRaw >= 1 && limRaw <= 20000) {
+      plan.limit = limRaw;
+      if (!plan.sort_order) plan.sort_order = so || 'desc';
+    }
+  }
   document.getElementById('planJson').value = JSON.stringify(plan, null, 2);
   invalidateMultiIfStale();
   invalidateSingleIfStale();
@@ -557,7 +627,9 @@ function syncPlanFromBuilder() {
 function onBuilderActionChange() {
   syncBuilderVisibility();
   const act = document.getElementById('pbAction').value;
-  _fillColSelect('pbKey', _currentSrcHeaders(), act === 'scan', document.getElementById('pbKey').value);
+  const hdrs = _currentSrcHeaders();
+  _fillColSelect('pbKey', hdrs, act === 'scan', document.getElementById('pbKey').value);
+  _fillSortAndFilterCols(hdrs, act, '', document.getElementById('pbFilter2Col') ? document.getElementById('pbFilter2Col').value : '');
   renderKeyChips();
   syncPlanFromBuilder();
 }
@@ -603,6 +675,13 @@ function syncBuilderFromPlan(plan) {
   if (typeof plan.clean_output === 'boolean' && document.getElementById('pbCleanOut')) {
     document.getElementById('pbCleanOut').checked = plan.clean_output;
   }
+  const flts = Array.isArray(plan.filters) ? plan.filters : [];
+  const f2First = flts.length && flts[0] && typeof flts[0] === 'object' ? flts[0] : null;
+  pbExtraFiltersTail = flts.length > 1 ? flts.slice(1) : [];
+  _fillSortAndFilterCols(srcHdrs, plan.action, plan.sort_by || '', f2First ? (f2First.column || '') : '');
+  if (document.getElementById('pbFilter2Val')) document.getElementById('pbFilter2Val').value = f2First ? (f2First.value || '') : '';
+  if (document.getElementById('pbSortOrder')) document.getElementById('pbSortOrder').value = plan.sort_order || 'desc';
+  if (document.getElementById('pbLimit')) document.getElementById('pbLimit').value = plan.limit ? String(plan.limit) : '';
   renderKeyChips();
   renderColChips();
 }
@@ -658,6 +737,9 @@ async function onSheetOrHeaderChange(side) {
       _fillColSelect('pbValue', hdrs, false, defVal);
       if (document.getElementById('pbExtraKeys')) document.getElementById('pbExtraKeys').value = '';
       pbSelectedCols = [];
+      pbExtraFiltersTail = [];
+      _fillSortAndFilterCols(hdrs, act, '', '');
+      if (document.getElementById('pbFilter2Val')) document.getElementById('pbFilter2Val').value = '';
       if (document.getElementById('pbCols')) document.getElementById('pbCols').value = '';
       renderKeyChips();
       renderColChips();
@@ -705,6 +787,8 @@ function syncFileMeta() {
   _fillColSelect('pbRefKey', ref ? ref.headers : [], false, document.getElementById('pbRefKey') ? document.getElementById('pbRefKey').value : '');
   const defRefVal = ref && Array.isArray(ref.headers) && ref.headers.length > 1 ? ref.headers[ref.headers.length - 1] : '';
   _fillColSelect('pbRefValue', ref ? ref.headers : [], false, (document.getElementById('pbRefValue') && document.getElementById('pbRefValue').value) || defRefVal);
+  pbExtraFiltersTail = [];
+  _fillSortAndFilterCols(src ? src.headers : [], act, document.getElementById('pbSortBy') ? document.getElementById('pbSortBy').value : '', document.getElementById('pbFilter2Col') ? document.getElementById('pbFilter2Col').value : '');
   syncBuilderVisibility();
   renderKeyChips();
   renderColChips();
@@ -1786,6 +1870,63 @@ async function createUser() {
     document.getElementById('adminMsg').textContent = 'Đã tạo tài khoản thành công.';
     await loadAdminUsers();
   } catch (e) { document.getElementById('adminMsg').textContent = 'Lỗi: ' + e.message; }
+}
+function _renderAiSettingsUi(s) {
+  if (!s) return;
+  const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+  const setC = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+  setV('admAiProvider', s.provider || 'ollama');
+  setC('admVnDot', s.vn_dot_thousands);
+  setC('admAutoFallback', s.auto_fallback);
+  setV('admOpenaiModel', s.openai_model);
+  setV('admOpenaiBaseUrl', s.openai_base_url);
+  const ck = s.configured_keys || {};
+  [['gemini','admBadgeGemini','admKeyGemini'],['groq','admBadgeGroq','admKeyGroq'],['openai','admBadgeOpenai','admKeyOpenai'],['openrouter','admBadgeOpenrouter','admKeyOpenrouter']].forEach(([k, bId, iId]) => {
+    const b = document.getElementById(bId);
+    if (b) b.textContent = ck[k] ? 'Đã cấu hình' : 'Chưa có';
+    const inp = document.getElementById(iId);
+    if (inp) inp.value = '';
+  });
+  const info = document.getElementById('admAiInfo');
+  if (info) info.textContent = `Ollama: ${s.ollama_url || ''} · DPAPI: ${s.dpapi_supported ? 'Sẵn sàng' : 'Không hỗ trợ lưu khóa'}`;
+}
+async function loadAdminAiSettings() {
+  try {
+    const s = await api('/api/admin/ai-settings');
+    _renderAiSettingsUi(s);
+  } catch (_) {}
+}
+async function saveAdminAiSettings() {
+  const msgEl = document.getElementById('admAiMsg');
+  try {
+    const pkeys = {};
+    [['gemini','admKeyGemini'],['groq','admKeyGroq'],['openai','admKeyOpenai'],['openrouter','admKeyOpenrouter']].forEach(([k, id]) => {
+      const val = (document.getElementById(id) ? document.getElementById(id).value : '').trim();
+      if (val) pkeys[k] = val;
+    });
+    const body = {
+      provider: document.getElementById('admAiProvider').value,
+      vn_dot_thousands: !!document.getElementById('admVnDot').checked,
+      auto_fallback: !!document.getElementById('admAutoFallback').checked,
+      openai_model: document.getElementById('admOpenaiModel').value,
+      openai_base_url: document.getElementById('admOpenaiBaseUrl').value,
+    };
+    if (Object.keys(pkeys).length) body.provider_keys = pkeys;
+    const saved = await api('/api/admin/ai-settings', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    _renderAiSettingsUi(saved);
+    if (msgEl) msgEl.textContent = 'Đã lưu cấu hình AI an toàn.';
+  } catch (e) { if (msgEl) msgEl.textContent = 'Lỗi lưu AI settings: ' + e.message; }
+}
+async function clearAdminAiKey(providerName) {
+  const msgEl = document.getElementById('admAiMsg');
+  try {
+    const saved = await api('/api/admin/ai-settings', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ provider_keys: { [providerName]: '' } })
+    });
+    _renderAiSettingsUi(saved);
+    if (msgEl) msgEl.textContent = `Đã xóa khóa ${providerName}.`;
+  } catch (e) { if (msgEl) msgEl.textContent = 'Lỗi xóa khóa: ' + e.message; }
 }
 function showTab(name, btn) {
   if (name !== 'runs') closeF6bBox();

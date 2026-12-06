@@ -2937,6 +2937,77 @@ def run():
            and bex_lkp.status_code == 200 and blkp_meta['succeeded'] == 2
            and 'id="batchActionSel"' in ui_94 and 'value="batch_summary"' in ui_94)
 
+        # S-97: F4 Admin AI Settings GET/POST, RBAC, DPAPI key masking/error handling, temp config isolation
+        orig_cfg_file = local_server.ai_client.CONFIG_FILE
+        orig_dpapi_fn = local_server.ai_client.dpapi_protect
+        local_server.ai_client.CONFIG_FILE = data_dir / 'ai_config_test.json'
+        try:
+            anon_ai = anon.get('/api/admin/ai-settings')
+            user_ai = anon.get('/api/admin/ai-settings', headers=hdr_a)
+            adm_get1 = client.get('/api/admin/ai-settings')
+            bad_prov = client.post('/api/admin/ai-settings', json={'provider': 'evil_cloud'})
+            bad_url = client.post('/api/admin/ai-settings', json={'openai_base_url': 'http://evil.example.com/v1'})
+            save_basic = client.post('/api/admin/ai-settings', json={
+                'provider': 'smart_local', 'vn_dot_thousands': False, 'auto_fallback': True, 'openai_model': 'gpt-4o',
+            })
+            local_server.ai_client.dpapi_protect = lambda plain: f'dpapi:MOCK:{plain}'
+            save_key = client.post('/api/admin/ai-settings', json={'provider_keys': {'gemini': 'AIzaFakeSecret97'}})
+            cfg_disk = local_server.ai_client.CONFIG_FILE.read_text(encoding='utf-8')
+            adm_get2 = client.get('/api/admin/ai-settings')
+            clr_key = client.post('/api/admin/ai-settings', json={'provider_keys': {'gemini': ''}})
+            local_server.ai_client.dpapi_protect = lambda plain: plain  # simulate unavailable DPAPI
+            fail_dpapi = client.post('/api/admin/ai-settings', json={'provider_keys': {'groq': 'gsk_fail97'}})
+        finally:
+            local_server.ai_client.CONFIG_FILE = orig_cfg_file
+            local_server.ai_client.dpapi_protect = orig_dpapi_fn
+        ui_97 = anon.get('/').text
+        ok('S-97 Admin AI settings enforces RBAC, URL/provider validation, zero plaintext leak & DPAPI guard',
+           anon_ai.status_code == 401 and user_ai.status_code == 403
+           and adm_get1.status_code == 200 and 'provider' in adm_get1.json()
+           and bad_prov.status_code == 400 and bad_url.status_code == 400
+           and save_basic.status_code == 200 and save_basic.json()['provider'] == 'smart_local'
+           and save_key.status_code == 200 and save_key.json()['configured_keys']['gemini'] is True
+           and 'AIzaFakeSecret97' not in save_key.text and 'AIzaFakeSecret97' not in adm_get2.text
+           and 'dpapi:MOCK:' in cfg_disk
+           and clr_key.status_code == 200 and clr_key.json()['configured_keys']['gemini'] is False
+           and fail_dpapi.status_code == 400
+           and 'id="admAiProvider"' in ui_97 and 'saveAdminAiSettings()' in ui_97 and 'clearAdminAiKey(' in ui_97)
+
+        # S-98: F5 Sort, Top-N & Multi-Filter end-to-end headless XLSX + UI Plan Builder controls
+        f98_csv = _csv_bytes([
+            ['Nhom', 'Loai', 'Doanh_thu'],
+            ['B', 'Online', '120'],
+            ['A', 'Online', '500'],
+            ['C', 'Offline', '900'],
+            ['D', 'Online', '300'],
+            ['A', 'Online', '200'],
+        ])
+        f98_id = client.post('/api/files/upload', files={'file': ('topn98.csv', f98_csv, 'text/csv')}).json()['id']
+        pv98_flt = client.post('/api/jobs/preview', json={
+            'source_file_id': f98_id,
+            'plan': {
+                'action': 'filter', 'key': 'Loai', 'value': 'Online',
+                'filters': [{'column': 'Doanh_thu', 'value': '>= 200'}],
+                'sort_by': 'Doanh_thu', 'sort_order': 'desc', 'limit': 2,
+            },
+        }).json()
+        ex98_flt = client.post('/api/jobs/execute', json={'run_id': pv98_flt['run_id'], 'approval_token': pv98_flt['approval_token']})
+        det98_flt = client.get(f"/api/runs/{pv98_flt['run_id']}").json()
+        pv98_sum = client.post('/api/jobs/preview', json={
+            'source_file_id': f98_id,
+            'plan': {'action': 'summary', 'key': 'Nhom', 'value': 'Doanh_thu', 'agg': 'sum', 'sort_by': 'value', 'sort_order': 'desc', 'limit': 2},
+        }).json()
+        ex98_sum = client.post('/api/jobs/execute', json={'run_id': pv98_sum['run_id'], 'approval_token': pv98_sum['approval_token']})
+        det98_sum = client.get(f"/api/runs/{pv98_sum['run_id']}").json()
+        flt_prev = det98_flt['output_preview']
+        sum_prev = det98_sum['output_preview']
+        ok('S-98 Sort, Top-N & Multi-Filter run headless XLSX E2E and appear in UI Plan Builder',
+           ex98_flt.status_code == 200 and len(flt_prev) == 3
+           and str(flt_prev[1][2]) in ('500', '500.0') and str(flt_prev[2][2]) in ('300', '300.0')
+           and ex98_sum.status_code == 200 and len(sum_prev) == 3
+           and sum_prev[1][0] == 'c' and sum_prev[2][0] == 'a'
+           and 'id="pbSortBy"' in ui_97 and 'id="pbLimit"' in ui_97 and 'id="pbFilter2Col"' in ui_97)
+
     excel_app.WORK = orig_work
     print(f'\nAll {len(CHECKS)} local-server checks passed.')
 

@@ -719,6 +719,15 @@ class BatchPreviewReq(BaseModel):
     ref_header_row: int | None = None
 
 
+class AdminAiSettingsReq(BaseModel):
+    provider: str | None = None
+    vn_dot_thousands: bool | None = None
+    auto_fallback: bool | None = None
+    openai_model: str | None = None
+    openai_base_url: str | None = None
+    provider_keys: dict[str, str] | None = None
+
+
 class TemplateReq(BaseModel):
     name: str
     plan: dict[str, Any]
@@ -1066,6 +1075,68 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             if root_dir.resolve() in u_dir.parents and u_dir.is_dir():
                 shutil.rmtree(u_dir, ignore_errors=True)
         return {'ok': True, 'deleted_user_id': target_user_id}
+
+    _ADMIN_AI_PROVIDERS = frozenset(('ollama', 'heuristic', 'smart', 'smart_local', 'gemini', 'groq', 'openai', 'openrouter'))
+    _ADMIN_AI_KEY_NAMES = frozenset(('gemini', 'groq', 'openai', 'openrouter'))
+
+    def _safe_ai_settings_payload(cfg: dict) -> dict:
+        pkeys = cfg.get('provider_keys') if isinstance(cfg.get('provider_keys'), dict) else {}
+        return {
+            'provider': str(cfg.get('provider') or 'ollama'),
+            'vn_dot_thousands': bool(cfg.get('vn_dot_thousands', True)),
+            'auto_fallback': bool(cfg.get('auto_fallback', True)),
+            'openai_model': str(cfg.get('openai_model') or 'gpt-4o-mini'),
+            'openai_base_url': str(cfg.get('openai_base_url') or 'https://api.openai.com/v1'),
+            'configured_keys': {
+                'gemini': bool(pkeys.get('gemini')),
+                'groq': bool(pkeys.get('groq')),
+                'openai': bool(pkeys.get('openai') or cfg.get('openai_api_key')),
+                'openrouter': bool(pkeys.get('openrouter')),
+            },
+            'dpapi_supported': os.name == 'nt',
+            'ollama_url': ai_client.OLLAMA_API,
+        }
+
+    @api.get('/api/admin/ai-settings')
+    def admin_get_ai_settings(admin: dict = Depends(require_admin)):
+        return _safe_ai_settings_payload(ai_client.get_config())
+
+    @api.post('/api/admin/ai-settings')
+    def admin_save_ai_settings(req: AdminAiSettingsReq, admin: dict = Depends(require_admin)):
+        cfg = ai_client.get_config()
+        updates: dict[str, Any] = {}
+        if req.provider is not None:
+            prov = req.provider.strip().lower()
+            if prov not in _ADMIN_AI_PROVIDERS:
+                raise HTTPException(status_code=400, detail=f'Động cơ AI không hợp lệ: {req.provider}')
+            updates['provider'] = prov
+        if req.vn_dot_thousands is not None:
+            updates['vn_dot_thousands'] = bool(req.vn_dot_thousands)
+        if req.auto_fallback is not None:
+            updates['auto_fallback'] = bool(req.auto_fallback)
+        if req.openai_model is not None:
+            updates['openai_model'] = req.openai_model.strip()[:120]
+        if req.openai_base_url is not None:
+            burl = req.openai_base_url.strip()
+            if burl and not burl.startswith(('https://', 'http://127.0.0.1', 'http://localhost')):
+                raise HTTPException(status_code=400, detail='Endpoint phải bắt đầu bằng https:// hoặc http://localhost / http://127.0.0.1.')
+            updates['openai_base_url'] = burl
+        if req.provider_keys is not None:
+            merged_keys = dict(cfg.get('provider_keys') or {})
+            for k, v in req.provider_keys.items():
+                kn = str(k).strip().lower()
+                if kn not in _ADMIN_AI_KEY_NAMES:
+                    raise HTTPException(status_code=400, detail=f'Nhà cung cấp khóa không hợp lệ: {k}')
+                kv = str(v or '').strip()
+                merged_keys[kn] = kv
+                if kn == 'openai' and not kv:
+                    updates['openai_api_key'] = ''
+            updates['provider_keys'] = merged_keys
+        try:
+            saved = ai_client.save_config(updates)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return _safe_ai_settings_payload(saved)
 
     def _register_uploaded_file(user_id: int, orig_name: str, dest: Path, file_sha: str, snap: dict) -> dict:
         detected_header_row = int(snap.get('header_row', 1) or 1)

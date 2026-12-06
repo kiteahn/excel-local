@@ -2538,6 +2538,46 @@ def sanitize_plan(plan, source_columns, reference_columns):
             plan.pop('threshold', None)
         if not isinstance(plan.get('fold_diacritics'), bool):
             plan.pop('fold_diacritics', None)
+    if action in ('summary', 'filter'):
+        sb = plan.get('sort_by')
+        if isinstance(sb, str) and sb.strip():
+            sb_s = sb.strip()
+            if action == 'filter' and source_columns:
+                plan['sort_by'] = fuzzy_match_column(sb_s, source_columns)
+            elif action == 'summary' and source_columns and sb_s not in ('key', 'Nhom_chuan_hoa', 'count', 'So_dong', 'value', 'Tong', 'Trung_binh', 'Nho_nhat', 'Lon_nhat'):
+                plan['sort_by'] = fuzzy_match_column(sb_s, source_columns)
+            else:
+                plan['sort_by'] = sb_s
+        else:
+            plan.pop('sort_by', None)
+        so = plan.get('sort_order')
+        if isinstance(so, str) and so.strip().lower() in ('asc', 'desc'):
+            plan['sort_order'] = so.strip().lower()
+        else:
+            plan.pop('sort_order', None)
+        lim = plan.get('limit')
+        if isinstance(lim, str) and lim.strip().isdigit():
+            lim = int(lim.strip())
+        if isinstance(lim, int) and not isinstance(lim, bool) and 1 <= lim <= 20000:
+            plan['limit'] = lim
+        else:
+            plan.pop('limit', None)
+    if action == 'filter' and 'filters' in plan:
+        raw_flt = plan.get('filters')
+        cleaned_flt = []
+        if isinstance(raw_flt, list):
+            for item in raw_flt[:10]:
+                if isinstance(item, dict):
+                    col_s = str(item.get('column') or '').strip()
+                    val_s = str(item.get('value') or '').strip()
+                    if col_s and val_s:
+                        if source_columns:
+                            col_s = fuzzy_match_column(col_s, source_columns)
+                        cleaned_flt.append({'column': col_s, 'value': val_s})
+        if cleaned_flt:
+            plan['filters'] = cleaned_flt
+        else:
+            plan.pop('filters', None)
     for k in ('action', 'key', 'value', 'ref_key', 'ref_value', 'message', 'selected_columns'):
         plan.setdefault(k, '')
     return plan
