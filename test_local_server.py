@@ -2755,6 +2755,90 @@ def run():
            and 'row_previews' not in disk_json_92
            and 'row_previews' in ui_88)
 
+        # 62. S-93: Optional Cloud AI mode enforces /api/ai/cloud-preview PII review & approval token before request_plan
+        pii_csv_93 = (
+            '\ufeff012345678901;Ho_ten;Diem\n'
+            'x;An;9\n'
+        ).encode('utf-8')
+        up_93 = client.post('/api/files/upload', files={'file': ('pii93.csv', pii_csv_93, 'text/csv')})
+        assert up_93.status_code == 200, up_93.text
+        f93_id = up_93.json()['id']
+        prompt_93 = 'Tìm CCCD 012345678901 hoặc SĐT 0912345678 điểm cao nhất'
+        orig_req_plan_93 = local_server.ai_client.request_plan
+        orig_cloud_pv_93 = local_server.ai_client.cloud_preview
+        cloud_calls_93 = []
+
+        def guard_req_93(p, sc, rc=(), provider=None, **kw):
+            cloud_calls_93.append((provider, p))
+            return {'action': 'summary', 'key': 'Ho_ten', 'value': 'Diem', 'agg': 'max'}
+
+        local_server.ai_client.request_plan = guard_req_93
+        try:
+            no_tok_93 = client.post('/api/ai/propose', json={
+                'source_file_id': f93_id, 'prompt': prompt_93, 'engine_mode': 'cloud',
+            })
+            bad_tok_93 = client.post('/api/ai/propose', json={
+                'source_file_id': f93_id, 'prompt': prompt_93, 'engine_mode': 'cloud', 'cloud_approval_token': 'bad',
+            })
+            cpv_idor_93 = anon.post('/api/ai/cloud-preview', json={
+                'source_file_id': f93_id, 'prompt': prompt_93, 'engine_mode': 'cloud',
+            }, headers=hdr_a)
+            local_server.ai_client.cloud_preview = lambda p, sc, rc=(), provider=None, **kw: {
+                'prompt': local_server.ai_client.PrivacyGuard.anonymize_prompt(p),
+                'source_columns': local_server.ai_client.PrivacyGuard.anonymize_columns(list(sc))[0],
+                'reference_columns': [],
+                'providers': [],
+                'provider': 'smart',
+                'will_send': False,
+                'reason': 'no_cloud_key',
+            }
+            cpv_nokey_93 = client.post('/api/ai/cloud-preview', json={
+                'source_file_id': f93_id, 'prompt': prompt_93, 'engine_mode': 'cloud',
+            })
+            prop_nokey_93 = client.post('/api/ai/propose', json={
+                'source_file_id': f93_id, 'prompt': prompt_93, 'engine_mode': 'cloud',
+                'cloud_approval_token': cpv_nokey_93.json()['cloud_approval_token'],
+            })
+            calls_before_ok_93 = len(cloud_calls_93)
+
+            local_server.ai_client.cloud_preview = lambda p, sc, rc=(), provider=None, **kw: {
+                'prompt': local_server.ai_client.PrivacyGuard.anonymize_prompt(p),
+                'source_columns': local_server.ai_client.PrivacyGuard.anonymize_columns(list(sc))[0],
+                'reference_columns': [],
+                'providers': ['MockGemini'],
+                'provider': 'smart',
+                'will_send': True,
+                'reason': 'cloud',
+            }
+            cpv_ok_93 = client.post('/api/ai/cloud-preview', json={
+                'source_file_id': f93_id, 'prompt': prompt_93, 'engine_mode': 'cloud',
+            })
+            cpv_j_93 = cpv_ok_93.json()
+            prop_changed_93 = client.post('/api/ai/propose', json={
+                'source_file_id': f93_id, 'prompt': prompt_93 + ' khác', 'engine_mode': 'cloud',
+                'cloud_approval_token': cpv_j_93['cloud_approval_token'],
+            })
+            prop_ok_93 = client.post('/api/ai/propose', json={
+                'source_file_id': f93_id, 'prompt': prompt_93, 'engine_mode': 'cloud',
+                'cloud_approval_token': cpv_j_93['cloud_approval_token'],
+            })
+        finally:
+            local_server.ai_client.request_plan = orig_req_plan_93
+            local_server.ai_client.cloud_preview = orig_cloud_pv_93
+        ui_93 = anon.get('/').text
+        ok('S-93 cloud AI mode masks PII in /api/ai/cloud-preview, enforces approval token & zero-network before confirm',
+           no_tok_93.status_code == 400 and bad_tok_93.status_code == 400
+           and cpv_idor_93.status_code == 404
+           and cpv_nokey_93.status_code == 200 and prop_nokey_93.status_code == 400
+           and calls_before_ok_93 == 0
+           and cpv_ok_93.status_code == 200
+           and '012345678901' not in cpv_j_93['prompt_masked'] and '0912345678' not in cpv_j_93['prompt_masked']
+           and any(c.startswith('[COT_BAO_MAT_') for c in cpv_j_93['source_columns'])
+           and prop_changed_93.status_code == 400
+           and prop_ok_93.status_code == 200 and prop_ok_93.json()['plan']['action'] == 'summary'
+           and len(cloud_calls_93) == 1 and cloud_calls_93[0][0] == 'smart'
+           and 'value="cloud"' in ui_93 and 'id="cloudPiiBox"' in ui_93 and 'confirmCloudPropose(' in ui_93)
+
     excel_app.WORK = orig_work
     print(f'\nAll {len(CHECKS)} local-server checks passed.')
 

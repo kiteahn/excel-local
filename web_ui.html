@@ -176,6 +176,7 @@
           <option value="heuristic">AI: Heuristic Siêu tốc (0ms)</option>
           <option value="auto">AI: Tự động (Heuristic → Ollama)</option>
           <option value="ollama">AI: Ollama Cục bộ (127.0.0.1:11435)</option>
+          <option value="cloud">AI: Cloud Smart Router (cần duyệt PII)</option>
         </select>
         <button onclick="proposePlan()">AI đề xuất cục bộ</button>
         <button class="sec" onclick="previewJob()">Xem trước &amp; Cấp token</button>
@@ -183,6 +184,7 @@
         <button class="sec" onclick="saveAsTemplate()">Lưu làm Template</button>
       </div>
       <div id="jobMsg" class="msg" role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
+      <div id="cloudPiiBox" class="msg hidden" role="region" aria-label="Duyệt nội dung đã che PII trước khi gửi Cloud AI" style="margin-top:6px;"></div>
       <details id="jsonDetails">
         <summary>Xem / chỉnh sửa JSON kế hoạch (nâng cao)</summary>
         <label>Kế hoạch JSON</label>
@@ -261,7 +263,7 @@
 </div>
 
 <script>
-let hasUsers = true, lastPreview = null, execBusy = false, loadedRuns = [], runsPollTimer = null, wasAnyRunning = false, loadedTemplates = [], loadedFiles = [], activeF6b = null, f6bPanelSeq = 0, f6bPreviewSeq = 0, multiPreviewSeq = 0, pendingMultiMeta = null, singlePreviewSeq = 0, pendingSingleMeta = null, proposeSeq = 0, lastF6bReturnKey = null, currentUser = null, activeSrcHeaders = null, activeRefHeaders = null, lastProposed = null, pbSelectedCols = [];
+let hasUsers = true, lastPreview = null, execBusy = false, loadedRuns = [], runsPollTimer = null, wasAnyRunning = false, loadedTemplates = [], loadedFiles = [], activeF6b = null, f6bPanelSeq = 0, f6bPreviewSeq = 0, multiPreviewSeq = 0, pendingMultiMeta = null, singlePreviewSeq = 0, pendingSingleMeta = null, proposeSeq = 0, pendingCloudApproval = null, lastF6bReturnKey = null, currentUser = null, activeSrcHeaders = null, activeRefHeaders = null, lastProposed = null, pbSelectedCols = [];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(url, opts={}) {
   const { timeoutMs = 30000, ...fetchOpts } = opts;
@@ -772,8 +774,17 @@ function renderPreview(res) {
     : '';
   box.innerHTML = `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;margin-top:6px;"><div class="stat-pills">${pills || '<span class="pill">Đã tạo bản xem trước.</span>'}</div>${scope}${warns}${tbl}</div>`;
 }
+function closeCloudPiiBox() {
+  pendingCloudApproval = null;
+  const box = document.getElementById('cloudPiiBox');
+  if (box) {
+    box.innerHTML = '';
+    box.classList.add('hidden');
+  }
+}
 function invalidatePropose() {
   ++proposeSeq;
+  closeCloudPiiBox();
 }
 function isProposeContextCurrent(meta) {
   if (!meta || meta.seq !== proposeSeq) return false;
@@ -796,7 +807,7 @@ function isProposeContextCurrent(meta) {
     && (pjEl ? pjEl.value : '') === meta.planJson
     && (engEl ? engEl.value : 'heuristic') === meta.engine_mode;
 }
-async function proposePlan() {
+async function proposePlan(cloudToken = '') {
   const source_file_id = Number(document.getElementById('srcSelect').value);
   const refVal = document.getElementById('refSelect').value;
   const ref_file_id = refVal ? Number(refVal) : null;
@@ -819,9 +830,44 @@ async function proposePlan() {
     engine_mode,
   };
   try {
+    if (engine_mode === 'cloud' && !cloudToken) {
+      closeCloudPiiBox();
+      const pv = await api('/api/ai/cloud-preview', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ source_file_id, ref_file_id, prompt, sheet, header_row, ref_sheet, ref_header_row, engine_mode })
+      });
+      if (!isProposeContextCurrent(meta)) return;
+      pendingCloudApproval = { seq: meta.seq, token: pv.cloud_approval_token || '' };
+      const box = document.getElementById('cloudPiiBox');
+      if (box) {
+        const provTxt = (pv.providers && pv.providers.length) ? pv.providers.join(', ') : 'Chưa có khóa Cloud';
+        const refPart = (pv.reference_columns && pv.reference_columns.length)
+          ? `<div><b>Cột đối chiếu sẽ gửi:</b> ${esc(pv.reference_columns.join(', '))}</div>` : '';
+        const noKeyWarn = (!pv.will_send && pv.reason === 'no_cloud_key')
+          ? `<div class="msg-warn" style="margin-top:6px;">⚠ Chưa cấu hình API Key Cloud AI trên máy (cài trong ứng dụng Desktop hoặc biến môi trường).</div>` : '';
+        const canConfirm = !(!pv.will_send && pv.reason === 'no_cloud_key');
+        box.classList.remove('hidden');
+        box.innerHTML = `<div style="background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;padding:10px;">
+          <div><b>Xem trước dữ liệu đã che PII trước khi gửi Cloud AI</b> (không bao giờ gửi dữ liệu hàng)</div>
+          <div style="margin-top:6px;"><b>Nhà cung cấp:</b> ${esc(provTxt)}</div>
+          <div style="margin-top:4px;"><b>Yêu cầu đã che PII:</b> <code>${esc(pv.prompt_masked)}</code></div>
+          <div style="margin-top:4px;"><b>Cột nguồn sẽ gửi:</b> ${esc((pv.source_columns || []).join(', '))}</div>
+          ${refPart}${noKeyWarn}
+          <div class="row" style="margin-top:8px;">
+            <button type="button" onclick="confirmCloudPropose()" ${canConfirm ? '' : 'disabled'}>Xác nhận gửi Cloud AI</button>
+            <button type="button" class="danger" onclick="closeCloudPiiBox()">Hủy (Không gửi)</button>
+          </div>
+        </div>`;
+      }
+      document.getElementById('jobMsg').textContent = 'Đang chờ bạn duyệt nội dung đã che PII trước khi gửi lên Cloud AI.';
+      return;
+    }
     const res = await api('/api/ai/propose', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ source_file_id, ref_file_id, prompt, sheet, header_row, ref_sheet, ref_header_row, engine_mode })
+      body: JSON.stringify({
+        source_file_id, ref_file_id, prompt, sheet, header_row, ref_sheet, ref_header_row, engine_mode,
+        cloud_approval_token: cloudToken || '',
+      })
     });
     if (!isProposeContextCurrent(meta)) return;
     const act = res.plan && res.plan.action;
@@ -845,6 +891,12 @@ async function proposePlan() {
     if (!isProposeContextCurrent(meta)) return;
     document.getElementById('jobMsg').textContent = 'Lỗi AI: ' + e.message;
   }
+}
+function confirmCloudPropose() {
+  if (!pendingCloudApproval || pendingCloudApproval.seq !== proposeSeq || !pendingCloudApproval.token) return;
+  const tok = pendingCloudApproval.token;
+  closeCloudPiiBox();
+  proposePlan(tok);
 }
 function readSinglePreviewSig() {
   const srcEl = document.getElementById('srcSelect');

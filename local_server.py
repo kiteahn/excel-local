@@ -669,6 +669,7 @@ class ProposeReq(BaseModel):
     ref_sheet: str = ''
     ref_header_row: int | None = None
     engine_mode: str = 'heuristic'
+    cloud_approval_token: str = ''
 
 
 class PreviewReq(BaseModel):
@@ -1209,15 +1210,14 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             stored.unlink(missing_ok=True)
         return {'ok': True, 'deleted_id': file_id}
 
-    @api.post('/api/ai/propose')
-    def ai_propose(req: ProposeReq, user: dict = Depends(require_user)):
+    def _inspect_propose_sources(req: ProposeReq, user_id: int) -> tuple[str, dict, dict | None]:
         prompt = req.prompt.strip()
         if not prompt or len(prompt) > 8000:
             raise HTTPException(status_code=400, detail='Nhập yêu cầu từ 1 đến 8000 ký tự.')
         conn = db_conn()
         try:
-            src_row = _owned_file(conn, req.source_file_id, user['id'])
-            ref_row = _owned_file(conn, req.ref_file_id, user['id']) if req.ref_file_id else None
+            src_row = _owned_file(conn, req.source_file_id, user_id)
+            ref_row = _owned_file(conn, req.ref_file_id, user_id) if req.ref_file_id else None
         finally:
             conn.close()
         src_hrow = req.header_row if req.header_row is not None else int(src_row['header_row'] or 1)
@@ -1227,10 +1227,60 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
             ref_snap = _inspect_uploaded(Path(ref_row['stored_path']), req.ref_sheet, ref_hrow, auto_heal=bool(ref_row['auto_heal'])) if ref_row else None
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f'Không đọc được bảng: {exc}')
+        return prompt, src_snap, ref_snap
+
+    def _cloud_approval_token(
+        user_id: int,
+        source_file_id: int,
+        ref_file_id: int | None,
+        src_sha: str,
+        ref_sha: str,
+        preview: dict,
+    ) -> str:
+        payload = {
+            'kind': 'cloud_ai_preview',
+            'user_id': int(user_id),
+            'source_file_id': int(source_file_id),
+            'ref_file_id': int(ref_file_id) if ref_file_id else None,
+            'src_sha': src_sha,
+            'ref_sha': ref_sha,
+            'prompt': preview.get('prompt', ''),
+            'source_columns': list(preview.get('source_columns') or []),
+            'reference_columns': list(preview.get('reference_columns') or []),
+        }
+        return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()
+
+    @api.post('/api/ai/cloud-preview')
+    def ai_cloud_preview(req: ProposeReq, user: dict = Depends(require_user)):
+        prompt, src_snap, ref_snap = _inspect_propose_sources(req, user['id'])
+        src_cols = list(src_snap['headers'])
+        ref_cols = list(ref_snap['headers']) if ref_snap else []
+        pv = ai_client.cloud_preview(prompt, src_cols, ref_cols, provider='smart')
+        tok = _cloud_approval_token(
+            user['id'],
+            req.source_file_id,
+            req.ref_file_id,
+            str(src_snap.get('hash') or ''),
+            str(ref_snap.get('hash') or '') if ref_snap else '',
+            pv,
+        )
+        return {
+            'prompt_masked': pv['prompt'],
+            'source_columns': pv['source_columns'],
+            'reference_columns': pv['reference_columns'],
+            'providers': pv['providers'],
+            'will_send': bool(pv['will_send']),
+            'reason': pv['reason'],
+            'cloud_approval_token': tok,
+        }
+
+    @api.post('/api/ai/propose')
+    def ai_propose(req: ProposeReq, user: dict = Depends(require_user)):
+        prompt, src_snap, ref_snap = _inspect_propose_sources(req, user['id'])
 
         mode = (req.engine_mode or 'heuristic').strip().lower()
-        if mode not in ('heuristic', 'auto', 'ollama'):
-            raise HTTPException(status_code=400, detail='engine_mode chỉ hỗ trợ heuristic, auto hoặc ollama.')
+        if mode not in ('heuristic', 'auto', 'ollama', 'cloud'):
+            raise HTTPException(status_code=400, detail='engine_mode chỉ hỗ trợ heuristic, auto, ollama hoặc cloud.')
 
         src_cols = list(src_snap['headers'])
         ref_cols = list(ref_snap['headers']) if ref_snap else []
@@ -1238,6 +1288,27 @@ def create_app(data_dir: Path | str | None = None) -> FastAPI:
         clean_src, src_map = ai_client.PrivacyGuard.anonymize_columns(src_cols)
         clean_ref, ref_map = ai_client.PrivacyGuard.anonymize_columns(ref_cols)
         mapping = {**src_map, **ref_map}
+
+        if mode == 'cloud':
+            pv = ai_client.cloud_preview(prompt, src_cols, ref_cols, provider='smart')
+            expected_tok = _cloud_approval_token(
+                user['id'],
+                req.source_file_id,
+                req.ref_file_id,
+                str(src_snap.get('hash') or ''),
+                str(ref_snap.get('hash') or '') if ref_snap else '',
+                pv,
+            )
+            if not req.cloud_approval_token or not secrets.compare_digest(req.cloud_approval_token, expected_tok):
+                raise HTTPException(status_code=400, detail='Cần xem trước nội dung đã che PII và xác nhận trước khi gửi lên Cloud AI.')
+            if not pv['will_send'] and pv['reason'] == 'no_cloud_key':
+                raise HTTPException(status_code=400, detail='Chưa cấu hình API Key Cloud AI trên máy (cài trong ứng dụng Desktop hoặc biến môi trường).')
+            try:
+                c_plan = ai_client.request_plan(prompt, src_cols, ref_cols, provider='smart')
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f'Cloud AI lỗi: {ai_client.PrivacyGuard.sanitize_error(str(exc))}')
+            safe_c_plan = ai_client.sanitize_plan(dict(c_plan), src_cols, ref_cols)
+            return {'plan': safe_c_plan, 'prompt_masked': pv['prompt'], 'engine': safe_c_plan.get('engine_used') or 'cloud_smart'}
 
         if mode == 'ollama':
             try:
