@@ -11,6 +11,9 @@ if sys.stdout and hasattr(sys.stdout, 'reconfigure'):
     except (AttributeError, OSError, ValueError): pass
 
 import csv
+import hashlib
+import io
+import json
 import tempfile
 from pathlib import Path
 
@@ -136,6 +139,177 @@ def run():
         ['Mã SV', 'Họ tên'], ['Mã SV', 'Họ tên'])
     ok('V-20 prompt doi chieu lay gia tri van la lookup, khong bi verify nuot',
        lookup_still is not None and lookup_still['action'] == 'lookup')
+
+    # Desktop GUI safe-open boundary for verify CSV (synthetic fixtures):
+    # opens a sanitized copy under WORK/run-verify-open while leaving the
+    # canonical CSV, output_sha256, and Python/Rust parity bytes untouched.
+    orig_work = app.WORK
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            app.WORK = td / 'work'
+            app.WORK.mkdir()
+
+            def write_csv_rows(path, rows):
+                buf = io.StringIO(newline='')
+                csv.writer(buf).writerows(rows)
+                path.write_bytes(buf.getvalue().encode('utf-8-sig'))
+
+            syn_src = td / 'syn_src.csv'
+            syn_ref = td / 'syn_ref.csv'
+            write_csv_rows(syn_src, [
+                ['Mã', 'Ghi chú', 'Số tiền'],
+                ['SV01', '=1+1', '-5'],
+                ['SV02', '@SUM(A1:A2)', '-500.000'],
+                ['SV03', '-3+3', '+10'],
+                ['SV04', '\t=1+1', '-1.234,56'],
+                ['=KEY_INJ', 'ok', '100'],
+            ])
+            write_csv_rows(syn_ref, [
+                ['Mã', 'Ghi chú', 'Số tiền'],
+                ['SV01', 'an toan', '-12.5'],
+                ['SV02', '+2+2', '-1,250.50'],
+                ['SV03', ' =SUM(A1,B1)', '8.5'],
+                ['SV04', 'binh thuong', '0.500'],
+                ['@EXTRA_KEY', 'ok', '200'],
+            ])
+            s_snap = app.inspect_file(syn_src)
+            r_snap = app.inspect_file(syn_ref)
+            vplan = app.validate_plan(
+                {'action': 'verify', 'key': 'Mã', 'value': '', 'ref_key': 'Mã',
+                 'ref_value': '', 'message': '', 'selected_columns': 'Ghi chú, Số tiền'},
+                s_snap, r_snap,
+            )
+            out_dir = td / 'out'
+            pv = app.preview_plan(s_snap, r_snap, vplan, output_dir=out_dir)
+            rep = app.execute(s_snap, r_snap, vplan, approval_token=pv['approval_token'], output_dir=out_dir)
+            raw_csv = Path(rep['output'])
+            raw_before = raw_csv.read_bytes()
+            twin = json.loads(raw_csv.with_suffix('.json').read_text(encoding='utf-8'))
+
+            safe_csv = app.resolve_gui_open_path(raw_csv, rep['action'])
+            safe_bytes = safe_csv.read_bytes()
+            safe_rows = list(csv.reader(io.StringIO(safe_bytes.decode('utf-8-sig'), newline='')))
+            raw_rows = list(csv.reader(io.StringIO(raw_csv.read_bytes().decode('utf-8-sig'), newline='')))
+
+            expected_safe_rows = [
+                ['Dòng', 'Khóa', 'Cột', 'Giá trị file gốc', 'Giá trị file đối chiếu', 'Kết quả'],
+                ['2', 'SV01', 'Ghi chú', "'=1+1", 'an toan', 'Lệch'],
+                ['2', 'SV01', 'Số tiền', '-5', '-12.5', 'Lệch'],
+                ['3', 'SV02', 'Ghi chú', "'@SUM(A1:A2)", "'+2+2", 'Lệch'],
+                ['3', 'SV02', 'Số tiền', '-500.000', '-1,250.50', 'Lệch'],
+                ['4', 'SV03', 'Ghi chú', "'-3+3", "' =SUM(A1,B1)", 'Lệch'],
+                ['4', 'SV03', 'Số tiền', '+10', '8.5', 'Lệch'],
+                ['5', 'SV04', 'Ghi chú', "'\t=1+1", 'binh thuong', 'Lệch'],
+                ['5', 'SV04', 'Số tiền', '-1.234,56', '0.500', 'Lệch'],
+                ['6', "'=KEY_INJ", '', '', '', 'Không có trong file đối chiếu'],
+                ['', "'@extra_key", '', '', '', 'Chỉ có trong file đối chiếu'],
+            ]
+            ok('V-21 desktop safe-open CSV trung hoa cong thuc va giu so hop le',
+               safe_csv != raw_csv and safe_csv.parent == (app.WORK / 'run-verify-open').resolve()
+               and safe_bytes.startswith(b'\xef\xbb\xbf')
+               and safe_rows == expected_safe_rows)
+
+            ok('V-22 CSV verify goc, hash va JSON twin giu nguyen byte (parity)',
+               raw_csv.read_bytes() == raw_before
+               and hashlib.sha256(raw_before).hexdigest() == rep['output_sha256'] == twin['output_sha256']
+               and raw_rows[1][3] == '=1+1' and raw_rows[5][3] == '-3+3'
+               and safe_bytes != raw_before)
+
+            # Reuse idempotency + untouched action passthrough (split) + Windows lock fallback
+            reused = app.resolve_gui_open_path(raw_csv, 'verify')
+            non_verify = app.resolve_gui_open_path(raw_csv, 'split')
+            orig_replace = app.os.replace
+            calls = {'n': 0}
+
+            def locked_once(src_p, dst_p):
+                calls['n'] += 1
+                if calls['n'] == 1:
+                    raise PermissionError('simulated Excel lock')
+                return orig_replace(src_p, dst_p)
+
+            alt_dir = td / 'locked_dir'
+            app.os.replace = locked_once
+            try:
+                locked_safe = app.safe_verify_csv_for_open(raw_csv, safe_dir=alt_dir)
+            finally:
+                app.os.replace = orig_replace
+            ok('V-23 tai su dung ban an toan, khong dung non-verify, fallback khi Excel khoa file',
+               reused == safe_csv and non_verify == raw_csv
+               and locked_safe.exists()
+               and locked_safe.name != safe_csv.name
+               and locked_safe.name.startswith(safe_csv.stem + '_')
+               and locked_safe.read_bytes() == safe_bytes
+               and not list(alt_dir.glob('*.tmp')))
+
+            # App.open_result wiring without Tk display or Excel
+            had_sf = hasattr(app.os, 'startfile')
+            orig_sf = getattr(app.os, 'startfile', None)
+            opened = []
+            app.os.startfile = lambda p: opened.append(str(p))
+
+            class _StubMB:
+                errors = []
+                infos = []
+                @classmethod
+                def showerror(cls, title, msg): cls.errors.append((title, msg))
+                @classmethod
+                def showinfo(cls, title, msg): cls.infos.append((title, msg))
+
+            try:
+                AppCls = app._build_app_class(None, None, None, _StubMB)
+                inst = object.__new__(AppCls)
+                inst.last_output = str(raw_csv)
+                inst.last_action = rep['action']
+                inst.open_result()
+                inst.last_action = 'split'
+                inst.open_result()
+            finally:
+                if had_sf:
+                    app.os.startfile = orig_sf
+                elif hasattr(app.os, 'startfile'):
+                    delattr(app.os, 'startfile')
+            ok('V-24 App.open_result mo ban an toan cho verify va mo truc tiep cho non-verify',
+               len(opened) == 2 and Path(opened[0]) == safe_csv and Path(opened[1]) == raw_csv
+               and not _StubMB.errors and raw_csv.read_bytes() == raw_before)
+
+            ok('V-25 app.py giu nguyen stdlib-only (khong import local_server/fastapi)',
+               'local_server' not in sys.modules and 'fastapi' not in sys.modules)
+
+            # Two verify CSVs in different folders with the SAME basename must
+            # not collide or overwrite each other's safe-open copy.
+            dir_a = td / 'folder_a'
+            dir_b = td / 'folder_b'
+            dir_a.mkdir()
+            dir_b.mkdir()
+            same_a = dir_a / 'same_verify.csv'
+            same_b = dir_b / 'same_verify.csv'
+            write_csv_rows(same_a, [
+                ['Dòng', 'Khóa', 'Cột', 'Giá trị file gốc', 'Giá trị file đối chiếu', 'Kết quả'],
+                ['2', 'A01', 'Ghi chú', '=1+1', '-5', 'Lệch'],
+            ])
+            write_csv_rows(same_b, [
+                ['Dòng', 'Khóa', 'Cột', 'Giá trị file gốc', 'Giá trị file đối chiếu', 'Kết quả'],
+                ['2', 'B02', 'Ghi chú', '-3+3', '-500.000', 'Lệch'],
+            ])
+            hash_a_before = app.file_hash(same_a)
+            hash_b_before = app.file_hash(same_b)
+            safe_a = app.safe_verify_csv_for_open(same_a)
+            safe_a_bytes = safe_a.read_bytes()
+            safe_b = app.safe_verify_csv_for_open(same_b)
+            safe_a_reused = app.safe_verify_csv_for_open(dir_a / '.' / 'same_verify.csv')
+            rows_a = list(csv.reader(io.StringIO(safe_a.read_bytes().decode('utf-8-sig'), newline='')))
+            rows_b = list(csv.reader(io.StringIO(safe_b.read_bytes().decode('utf-8-sig'), newline='')))
+            ok('V-26 hai CSV verify khac thu muc cung ten khong ghi de ban an toan cua nhau',
+               safe_a != safe_b
+               and safe_a_reused == safe_a
+               and safe_a.read_bytes() == safe_a_bytes
+               and rows_a[1] == ['2', 'A01', 'Ghi chú', "'=1+1", '-5', 'Lệch']
+               and rows_b[1] == ['2', 'B02', 'Ghi chú', "'-3+3", '-500.000', 'Lệch']
+               and app.file_hash(same_a) == hash_a_before
+               and app.file_hash(same_b) == hash_b_before)
+    finally:
+        app.WORK = orig_work
 
     print(f'\nAll {len(CHECKS)} verify checks passed.')
 

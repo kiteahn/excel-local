@@ -1,0 +1,288 @@
+{
+  "source": {
+    "path": "source.csv",
+    "sheet": "Data",
+    "hash": "source-hash",
+    "header_row": 1,
+    "column_offset": 0,
+    "headers": [
+      "Mã SV",
+      "Họ tên",
+      "Điểm",
+      "Ghi chú"
+    ],
+    "data": [
+      [
+        "001",
+        "  Nguyễn Văn An​ ",
+        8,
+        "A"
+      ],
+      [
+        "002",
+        "Trần Thị Bình",
+        5.5,
+        ""
+      ],
+      [
+        "003",
+        "Lê Văn Cường",
+        null,
+        "không"
+      ],
+      [
+        null,
+        "Tổng cộng",
+        13.5,
+        ""
+      ],
+      [
+        null,
+        "Người lập biểu",
+        null,
+        null
+      ]
+    ],
+    "metadata": {
+      "sheets": {
+        "Data": {
+          "formats": {
+            "A2": "000",
+            "C2": "0.0",
+            "C3": "0.0",
+            "C5": "0.0"
+          }
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "plan": {
+        "action": "clean",
+        "key": "Họ tên",
+        "value": "",
+        "ref_key": "",
+        "ref_value": "",
+        "message": "",
+        "selected_columns": ""
+      },
+      "expected": {
+        "sheets": [
+          {
+            "name": "Ket_qua_golden01",
+            "rows": [
+              [
+                "Mã SV",
+                "Họ tên",
+                "Điểm",
+                "Ghi chú"
+              ],
+              [
+                "001",
+                "Nguyễn Văn An",
+                8,
+                "A"
+              ],
+              [
+                "002",
+                "Trần Thị Bình",
+                5.5,
+                ""
+              ],
+              [
+                "003",
+                "Lê Văn Cường",
+                null,
+                "không"
+              ],
+              [
+                null,
+                "Tổng cộng",
+                13.5,
+                ""
+              ],
+              [
+                null,
+                "Người lập biểu",
+                null,
+                null
+              ]
+            ],
+            "formulas": [],
+            "formats": [
+              {
+                "row": 2,
+                "col": 3,
+                "format": "0.0"
+              },
+              {
+                "row": 3,
+                "col": 3,
+                "format": "0.0"
+              },
+              {
+                "row": 5,
+                "col": 3,
+                "format": "0.0"
+              }
+            ]
+          },
+          {
+            "name": "Kiem_tra_golden01",
+            "rows": [
+              [
+                "Hang_muc",
+                "Ket_qua"
+              ],
+              [
+                "Thao_tac",
+                "clean"
+              ],
+              [
+                "Sheet_nguon",
+                "Data"
+              ],
+              [
+                "SHA256_nguon",
+                "source-hash"
+              ],
+              [
+                "Chinh_sach_khoa",
+                "NFC, bo khoang trang hai dau, khong phan biet hoa thuong; giu so 0 dau"
+              ],
+              [
+                "Cong_thuc_can_doi_soat",
+                0
+              ],
+              [
+                "action",
+                "clean"
+              ],
+              [
+                "source_rows",
+                "5"
+              ],
+              [
+                "changed_cells",
+                "1"
+              ]
+            ],
+            "formulas": [],
+            "formats": []
+          }
+        ],
+        "result_name": "Ket_qua_golden01",
+        "stats": {
+          "action": "clean",
+          "source_rows": 5,
+          "changed_cells": 1
+        }
+      }
+    },
+    {
+      "plan": {
+        "action": "filter",
+        "key": "Điểm",
+        "value": "> 6",
+        "ref_key": "Mã SV, Điểm",
+        "ref_value": "",
+        "message": "",
+        "selected_columns": "Mã SV, Điểm"
+      },
+      "expected": {
+        "sheets": [
+          {
+            "name": "Ket_qua_golden01",
+            "rows": [
+              [
+                "Mã SV",
+                "Điểm"
+              ],
+              [
+                "001",
+                8
+              ],
+              [
+                null,
+                13.5
+              ]
+            ],
+            "formulas": [],
+            "formats": [
+              {
+                "row": 2,
+                "col": 2,
+                "format": "0.0"
+              },
+              {
+                "row": 3,
+                "col": 2,
+                "format": "0.0"
+              }
+            ]
+          },
+          {
+            "name": "Kiem_tra_golden01",
+            "rows": [
+              [
+                "Hang_muc",
+                "Ket_qua"
+              ],
+              [
+                "Thao_tac",
+                "filter"
+              ],
+              [
+                "Sheet_nguon",
+                "Data"
+              ],
+              [
+                "SHA256_nguon",
+                "source-hash"
+              ],
+              [
+                "Chinh_sach_khoa",
+                "NFC, bo khoang trang hai dau, khong phan biet hoa thuong; giu so 0 dau"
+              ],
+              [
+                "Cong_thuc_can_doi_soat",
+                0
+              ],
+              [
+                "action",
+                "filter"
+              ],
+              [
+                "source_rows",
+                "5"
+              ],
+              [
+                "filtered_rows",
+                "2"
+              ],
+              [
+                "criteria",
+                "> 6"
+              ],
+              [
+                "selected_columns",
+                "2"
+              ]
+            ],
+            "formulas": [],
+            "formats": []
+          }
+        ],
+        "result_name": "Ket_qua_golden01",
+        "stats": {
+          "action": "filter",
+          "source_rows": 5,
+          "filtered_rows": 2,
+          "criteria": "> 6",
+          "selected_columns": 2
+        }
+      }
+    }
+  ]
+}

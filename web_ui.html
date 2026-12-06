@@ -1,0 +1,1947 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <title>Excel Local Lazy — Server Cục Bộ (SQLite + Auth)</title>
+  <style>
+    body { font-family: "Segoe UI", sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 24px; }
+    .wrap { max-width: 1080px; margin: 0 auto; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px; margin-bottom: 16px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+    h1 { font-size: 20px; margin: 0 0 8px; color: #16a34a; }
+    h2 { font-size: 16px; margin: 0 0 12px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin: 8px 0 4px; }
+    input, select, textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+    button { background: #16a34a; color: #fff; border: none; border-radius: 6px; padding: 9px 14px; font-weight: 600; cursor: pointer; }
+    button.sec { background: #334155; }
+    button.danger { background: #dc2626; padding: 5px 10px; font-size: 12px; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
+    .col { flex: 1; min-width: 220px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tabs button { background: #e2e8f0; color: #0f172a; }
+    .tabs button.active { background: #0f172a; color: #fff; }
+    pre { background: #f1f5f9; padding: 10px; border-radius: 6px; overflow: auto; font-size: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e2e8f0; }
+    .hidden { display: none; }
+    .msg { margin-top: 8px; font-size: 13px; color: #0f172a; }
+    .builder { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-top: 10px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .chip { background: #e2e8f0; color: #0f172a; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 500; cursor: pointer; border: 1px solid #cbd5e1; }
+    .chip.on { background: #16a34a; color: #fff; border-color: #16a34a; }
+    .stat-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+    .pill { background: #fff; border: 1px solid #cbd5e1; border-radius: 999px; padding: 3px 10px; font-size: 12px; color: #0f172a; }
+    details summary { cursor: pointer; font-size: 13px; color: #475569; font-weight: 600; margin-top: 8px; }
+    .dropzone { border: 1.5px dashed #cbd5e1; border-radius: 8px; padding: 10px 12px; transition: border-color .15s, background .15s; }
+    .dropzone.drag { border-color: #16a34a; background: #f0fdf4; }
+    .msg-warn { background: #fffbeb; border-left: 4px solid #b45309; color: #92400e; padding: 6px 10px; border-radius: 6px; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex="-1"]:focus { outline: 2px solid #0f172a; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card row" style="justify-content:space-between;align-items:center;">
+    <div>
+      <h1>Excel Local Lazy — Server Làm Việc Riêng</h1>
+      <div style="font-size:13px;color:#475569;">100% cục bộ · SQLite trên ổ D: · Bảo vệ PrivacyGuard & Approval Token</div>
+    </div>
+    <div id="userBar" class="hidden">
+      <span id="userLabel" style="margin-right:10px;font-weight:600;"></span>
+      <button class="sec" onclick="logout()">Đăng xuất</button>
+    </div>
+  </div>
+
+  <div id="authCard" class="card">
+    <h2 id="authTitle">Đăng nhập</h2>
+    <div class="row">
+      <div class="col"><label>Tên đăng nhập</label><input id="uName" placeholder="admin" /></div>
+      <div class="col"><label>Mật khẩu (>= 8 ký tự)</label><input id="uPass" type="password" /></div>
+    </div>
+    <div style="margin-top:12px;">
+      <button id="authBtn" onclick="submitAuth()">Đăng nhập</button>
+    </div>
+    <div id="authMsg" class="msg"></div>
+  </div>
+
+  <div id="appCard" class="hidden">
+    <div id="statsBar" class="card" style="padding:12px 18px;font-size:13px;color:#334155;">Đang tải thống kê...</div>
+    <div class="card">
+      <h2>1. Nạp bảng tính & Phân tích AI cục bộ</h2>
+      <div id="uploadDropZone" class="dropzone" ondragover="onUploadDrag(event, true)" ondragleave="onUploadDrag(event, false)" ondrop="onUploadDrop(event)">
+        <div class="row">
+          <div class="col"><label>Tải file (.csv / .xlsx — chọn hoặc kéo thả nhiều tệp)</label><input id="fileInput" type="file" multiple accept=".csv,.xlsx" /></div>
+          <div><button onclick="uploadFile()">Tải lên</button></div>
+        </div>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-weight:500;font-size:12px;color:#475569;cursor:pointer;"><input id="uploadAutoHeal" type="checkbox" style="width:auto;" /> Tự chữa lành tiêu đề ô gộp (.xlsx có cột gộp/khuyết)</label>
+      </div>
+      <div class="row" style="margin-top:10px;">
+        <div class="col"><label>File nguồn</label><select id="srcSelect" onchange="syncFileMeta()"></select></div>
+        <div style="width:150px;"><label>Sheet nguồn</label><select id="srcSheet" onchange="onSheetOrHeaderChange('src')"></select></div>
+        <div style="width:110px;"><label>Dòng tiêu đề</label><input id="srcHeader" type="number" min="1" value="1" onchange="onSheetOrHeaderChange('src')" /></div>
+        <div><button type="button" class="sec" onclick="toggleFileSample()">Xem mẫu bảng</button></div>
+      </div>
+      <div id="srcMeta" class="msg" style="color:#475569;margin-top:4px;"></div>
+      <div id="fileSampleBox" class="hidden" style="margin-top:8px;"></div>
+      <div class="row" style="margin-top:8px;">
+        <div class="col"><label>File đối chiếu (tuỳ chọn)</label><select id="refSelect" onchange="syncFileMeta()"></select></div>
+        <div style="width:150px;"><label>Sheet đối chiếu</label><select id="refSheet" onchange="onSheetOrHeaderChange('ref')"></select></div>
+        <div style="width:110px;"><label>Dòng tiêu đề</label><input id="refHeader" type="number" min="1" value="1" onchange="onSheetOrHeaderChange('ref')" /></div>
+      </div>
+      <label>Yêu cầu tiếng Việt (tuỳ chọn — bấm "AI đề xuất cục bộ" hoặc chọn trực tiếp bên dưới)</label>
+      <textarea id="promptBox" rows="2" oninput="invalidatePropose()" placeholder="VD: tổng hợp Điểm theo Lớp / kiểm chứng dữ liệu với file đối chiếu"></textarea>
+      <div id="planBuilder" class="builder">
+        <div style="font-size:13px;font-weight:700;color:#0f172a;margin-bottom:4px;">Trình dựng kế hoạch trực quan (không cần gõ JSON)</div>
+        <div class="row">
+          <div class="col">
+            <label>Thao tác</label>
+            <select id="pbAction" onchange="onBuilderActionChange()">
+              <option value="summary">Tổng hợp theo nhóm (summary)</option>
+              <option value="filter">Lọc &amp; Trích xuất (filter)</option>
+              <option value="lookup">Đối chiếu lấy giá trị (lookup)</option>
+              <option value="verify">Kiểm chứng đối chiếu (verify)</option>
+              <option value="clean">Làm sạch chuỗi (clean)</option>
+              <option value="split">Tách tệp theo cột (split / F2a)</option>
+              <option value="scan">Quét chất lượng (scan / F4)</option>
+              <option value="dedupe">Tìm dòng nghi trùng (dedupe / F6)</option>
+            </select>
+          </div>
+          <div class="col" id="pbKeyWrap">
+            <label id="pbKeyLabel">Cột khóa / nhóm</label>
+            <select id="pbKey" onchange="renderKeyChips();syncPlanFromBuilder()"></select>
+          </div>
+          <div class="col" id="pbValueWrap">
+            <label>Cột giá trị</label>
+            <select id="pbValue" onchange="syncPlanFromBuilder()"></select>
+          </div>
+          <div style="width:140px;" id="pbAggWrap">
+            <label>Phép tính</label>
+            <select id="pbAgg" onchange="syncPlanFromBuilder()">
+              <option value="sum">Tổng (sum)</option>
+              <option value="avg">Trung bình (avg)</option>
+              <option value="count">Đếm (count)</option>
+              <option value="min">Nhỏ nhất (min)</option>
+              <option value="max">Lớn nhất (max)</option>
+            </select>
+          </div>
+          <div class="col hidden" id="pbFilterWrap">
+            <label>Điều kiện lọc (VD: *, &gt;= 8, lớp trưởng)</label>
+            <input id="pbFilterVal" value="*" oninput="syncPlanFromBuilder()" />
+          </div>
+          <div class="col hidden" id="pbRefKeyWrap">
+            <label>Cột khóa đối chiếu</label>
+            <select id="pbRefKey" onchange="syncPlanFromBuilder()"></select>
+          </div>
+          <div class="col hidden" id="pbRefValWrap">
+            <label>Cột lấy giá trị đối chiếu</label>
+            <select id="pbRefValue" onchange="syncPlanFromBuilder()"></select>
+          </div>
+          <div style="width:130px;" class="hidden" id="pbThrWrap">
+            <label>Ngưỡng (0.70–1.00)</label>
+            <input id="pbThreshold" type="number" min="0.7" max="1" step="0.01" value="0.85" oninput="syncPlanFromBuilder()" />
+          </div>
+          <div style="width:170px;padding-bottom:6px;" class="hidden" id="pbFoldWrap">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;">
+              <input id="pbFold" type="checkbox" checked onchange="syncPlanFromBuilder()" style="width:auto;" /> Bỏ dấu tiếng Việt
+            </label>
+          </div>
+        </div>
+        <div id="pbExtraKeysWrap" class="hidden" style="margin-top:6px;">
+          <label>Khóa phụ ghép cặp / đa nhóm (F1 lookup · F3 summary — bấm chip hoặc gõ cách dấu phẩy)</label>
+          <input id="pbExtraKeys" placeholder="Để trống nếu chỉ dùng 1 cột khóa chính" oninput="syncPlanFromBuilder();renderKeyChips()" />
+          <div id="pbKeyChips" class="chips"></div>
+        </div>
+        <div id="pbExtraRefKeysWrap" class="hidden" style="margin-top:6px;">
+          <label>Khóa đối chiếu phụ tương ứng (F1 lookup — cùng số lượng cột với khóa nguồn)</label>
+          <input id="pbExtraRefKeys" placeholder="Để trống nếu chỉ đối chiếu 1 cột khóa" oninput="syncPlanFromBuilder()" />
+        </div>
+        <div id="pbColsWrap" style="margin-top:6px;">
+          <label id="pbColsLabel">Cột bổ sung / so sánh (bấm chip giữ nguyên tên có dấu phẩy/chấm phẩy)</label>
+          <input id="pbCols" placeholder="Để trống nếu dùng mặc định" oninput="onPbColsInput()" />
+          <div id="pbColChips" class="chips"></div>
+        </div>
+        <div id="pbFilter2Wrap" class="row hidden" style="margin-top:6px;">
+          <div class="col"><label>Lọc phụ (VÀ cột thứ 2 — tùy chọn)</label><select id="pbFilter2Col" onchange="pbExtraFiltersTail=[];syncPlanFromBuilder()"></select></div>
+          <div class="col"><label>Điều kiện lọc phụ</label><input id="pbFilter2Val" placeholder="VD: >= 100 hoặc Hà Nội" oninput="syncPlanFromBuilder()" /></div>
+        </div>
+        <div id="pbSortWrap" class="row hidden" style="margin-top:6px;">
+          <div class="col"><label>Sắp xếp kết quả theo</label><select id="pbSortBy" onchange="syncPlanFromBuilder()"></select></div>
+          <div style="width:160px;"><label>Thứ tự</label><select id="pbSortOrder" onchange="syncPlanFromBuilder()"><option value="desc">Giảm dần (desc)</option><option value="asc">Tăng dần (asc)</option></select></div>
+          <div style="width:140px;"><label>Giới hạn Top N</label><input id="pbLimit" type="number" min="1" max="20000" placeholder="Tất cả" oninput="syncPlanFromBuilder()" /></div>
+        </div>
+        <div class="row" style="margin-top:8px;gap:16px;align-items:center;">
+          <label id="pbLenientWrap" style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;font-weight:500;">
+            <input id="pbLenient" type="checkbox" checked onchange="syncPlanFromBuilder()" style="width:auto;" /> Đọc số linh hoạt VN (8,5 · 500.000 đ)
+          </label>
+          <label id="pbDatesWrap" style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;font-weight:500;">
+            <input id="pbDates" type="checkbox" checked onchange="syncPlanFromBuilder()" style="width:auto;" /> Cho phép khóa ngày tháng
+          </label>
+          <label id="pbCleanOutWrap" style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;font-weight:500;">
+            <input id="pbCleanOut" type="checkbox" checked onchange="syncPlanFromBuilder()" style="width:auto;" /> Bảng kết quả gọn (ẩn cột kỹ thuật)
+          </label>
+        </div>
+      </div>
+      <div class="row" style="margin-top:10px;">
+        <select id="aiEngineMode" onchange="invalidatePropose()" style="width:auto;min-width:210px;">
+          <option value="heuristic">AI: Heuristic Siêu tốc (0ms)</option>
+          <option value="auto">AI: Tự động (Heuristic → Ollama)</option>
+          <option value="ollama">AI: Ollama Cục bộ (127.0.0.1:11435)</option>
+          <option value="cloud">AI: Cloud Smart Router (cần duyệt PII)</option>
+        </select>
+        <button onclick="proposePlan()">AI đề xuất cục bộ</button>
+        <button class="sec" onclick="previewJob()">Xem trước &amp; Cấp token</button>
+        <button id="execBtn" onclick="executeJob()">Thực thi theo token</button>
+        <button class="sec" onclick="saveAsTemplate()">Lưu làm Template</button>
+      </div>
+      <div id="jobMsg" class="msg" role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
+      <div id="cloudPiiBox" class="msg hidden" role="region" aria-label="Duyệt nội dung đã che PII trước khi gửi Cloud AI" style="margin-top:6px;"></div>
+      <details id="jsonDetails">
+        <summary>Xem / chỉnh sửa JSON kế hoạch (nâng cao)</summary>
+        <label>Kế hoạch JSON</label>
+        <textarea id="planJson" rows="5" oninput="invalidateMultiIfStale();invalidateSingleIfStale();invalidatePropose()"></textarea>
+      </details>
+      <div id="tokenBox" class="msg"></div>
+      <div id="previewBox" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <div class="tabs">
+        <button class="active" onclick="showTab('runs', this)">Lịch sử chạy (SQL)</button>
+        <button onclick="showTab('files', this)">Tệp, Merge & Batch</button>
+        <button onclick="showTab('templates', this)">Templates (SQL)</button>
+        <button onclick="showTab('feedback', this)">Flywheel Log (SQL)</button>
+        <button onclick="showTab('account', this)">Đổi mật khẩu</button>
+        <button id="adminTabBtn" class="hidden" onclick="showTab('admin', this)">Quản trị tài khoản</button>
+      </div>
+      <div id="tab-runs">
+        <div id="runsFilterBar" class="row" style="margin-bottom:8px;align-items:center;">
+          <div style="width:180px;">
+            <select id="runFilterAct" onchange="renderRunsTable()">
+              <option value="">Tất cả thao tác</option>
+              <option value="summary">summary</option>
+              <option value="filter">filter</option>
+              <option value="lookup">lookup</option>
+              <option value="verify">verify</option>
+              <option value="clean">clean</option>
+              <option value="split">split</option>
+              <option value="merge">merge</option>
+              <option value="scan">scan</option>
+              <option value="dedupe">dedupe</option>
+              <option value="dedupe_remove">dedupe_remove</option>
+              <option value="batch_verify">batch_verify</option>
+              <option value="batch_scan">batch_scan</option>
+              <option value="batch_summary">batch_summary</option>
+              <option value="batch_clean">batch_clean</option>
+              <option value="batch_filter">batch_filter</option>
+              <option value="batch_lookup">batch_lookup</option>
+            </select>
+          </div>
+          <div style="width:160px;">
+            <select id="runFilterStatus" onchange="renderRunsTable()">
+              <option value="">Tất cả trạng thái</option>
+              <option value="completed">completed</option>
+              <option value="running">running</option>
+              <option value="previewed">previewed</option>
+              <option value="failed">failed</option>
+            </select>
+          </div>
+          <div class="col"><input id="runSearch" oninput="renderRunsTable()" placeholder="Lọc theo ID, thao tác, prompt..." /></div>
+          <div><button class="sec" style="padding:7px 12px;font-size:12px;" onclick="loadRuns()">Làm mới</button></div>
+        </div>
+        <div id="runsTableBox"></div>
+      </div>
+      <div id="f6bBox" class="hidden" role="region" aria-label="Chi tiết phiên chạy và loại trùng F6b" tabindex="-1" style="margin-top:12px;padding:12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;"></div>
+      <div id="tab-files" class="hidden"></div>
+      <div id="tab-templates" class="hidden"></div>
+      <div id="tab-feedback" class="hidden"></div>
+      <div id="tab-account" class="hidden">
+        <div class="row">
+          <div class="col"><label>Mật khẩu hiện tại</label><input id="curPass" type="password" /></div>
+          <div class="col"><label>Mật khẩu mới (>= 8 ký tự)</label><input id="newPass" type="password" /></div>
+          <div><button onclick="changePassword()">Cập nhật mật khẩu</button></div>
+        </div>
+        <div id="acctMsg" class="msg"></div>
+      </div>
+      <div id="tab-admin" class="hidden">
+        <div class="row">
+          <div class="col"><label>Tên người dùng mới</label><input id="newU" /></div>
+          <div class="col"><label>Mật khẩu (>= 8 ký tự)</label><input id="newP" type="password" /></div>
+          <div class="col"><label>Quyền</label><select id="newR"><option value="user">user</option><option value="admin">admin</option></select></div>
+          <div><button onclick="createUser()">Tạo user</button></div>
+        </div>
+        <div id="adminMsg" class="msg"></div>
+        <div id="adminUsers" style="margin-top:12px;"></div>
+        <div id="adminAiSettings" style="margin-top:16px;border-top:1px solid #e2e8f0;padding-top:12px;">
+          <h3 style="margin:0 0 8px 0;font-size:15px;">Cấu hình AI &amp; Khóa Cloud (chỉ Admin · mã hóa DPAPI)</h3>
+          <div class="row">
+            <div class="col"><label>Động cơ mặc định</label><select id="admAiProvider"><option value="ollama">ollama (Local 127.0.0.1)</option><option value="heuristic">heuristic (0ms offline)</option><option value="smart">smart (Cloud Router)</option><option value="smart_local">smart_local (Cloud + Ollama fallback)</option><option value="gemini">gemini</option><option value="groq">groq</option><option value="openai">openai</option><option value="openrouter">openrouter</option></select></div>
+            <div class="col"><label>Model OpenAI / Custom</label><input id="admOpenaiModel" placeholder="gpt-4o-mini" /></div>
+            <div class="col"><label>Endpoint OpenAI / Custom</label><input id="admOpenaiBaseUrl" placeholder="https://api.openai.com/v1" /></div>
+          </div>
+          <div class="row" style="margin-top:6px;gap:16px;align-items:center;">
+            <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input id="admVnDot" type="checkbox" style="width:auto;" /> Số VN dấu chấm nghìn (500.000 = 500 nghìn)</label>
+            <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input id="admAutoFallback" type="checkbox" style="width:auto;" /> Tự dự phòng về Ollama local khi lỗi</label>
+          </div>
+          <div class="row" style="margin-top:8px;">
+            <div class="col"><label>Gemini API Key <span id="admBadgeGemini" class="pill"></span></label><div class="row" style="gap:4px;"><input id="admKeyGemini" type="password" placeholder="Nhập mới để cập nhật" /><button class="sec" type="button" onclick="clearAdminAiKey('gemini')">Xóa</button></div></div>
+            <div class="col"><label>Groq API Key <span id="admBadgeGroq" class="pill"></span></label><div class="row" style="gap:4px;"><input id="admKeyGroq" type="password" placeholder="Nhập mới để cập nhật" /><button class="sec" type="button" onclick="clearAdminAiKey('groq')">Xóa</button></div></div>
+          </div>
+          <div class="row" style="margin-top:6px;">
+            <div class="col"><label>OpenAI API Key <span id="admBadgeOpenai" class="pill"></span></label><div class="row" style="gap:4px;"><input id="admKeyOpenai" type="password" placeholder="Nhập mới để cập nhật" /><button class="sec" type="button" onclick="clearAdminAiKey('openai')">Xóa</button></div></div>
+            <div class="col"><label>OpenRouter API Key <span id="admBadgeOpenrouter" class="pill"></span></label><div class="row" style="gap:4px;"><input id="admKeyOpenrouter" type="password" placeholder="Nhập mới để cập nhật" /><button class="sec" type="button" onclick="clearAdminAiKey('openrouter')">Xóa</button></div></div>
+          </div>
+          <div class="row" style="margin-top:10px;align-items:center;">
+            <button type="button" onclick="saveAdminAiSettings()">Lưu cài đặt AI</button>
+            <span id="admAiInfo" style="font-size:12px;color:#475569;"></span>
+          </div>
+          <div id="admAiMsg" class="msg"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let hasUsers = true, lastPreview = null, execBusy = false, loadedRuns = [], runsPollTimer = null, wasAnyRunning = false, loadedTemplates = [], loadedFiles = [], activeF6b = null, f6bPanelSeq = 0, f6bPreviewSeq = 0, multiPreviewSeq = 0, pendingMultiMeta = null, singlePreviewSeq = 0, pendingSingleMeta = null, proposeSeq = 0, pendingCloudApproval = null, lastF6bReturnKey = null, currentUser = null, activeSrcHeaders = null, activeRefHeaders = null, lastProposed = null, pbSelectedCols = [], pbExtraFiltersTail = [];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(url, opts={}) {
+  const { timeoutMs = 30000, ...fetchOpts } = opts;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, { credentials: 'same-origin', signal: ctrl.signal, ...fetchOpts });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const err = new Error(data.detail || r.statusText);
+      err.status = r.status;
+      throw err;
+    }
+    return data;
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      const ab = new Error(`Hết thời gian chờ phản hồi (${Math.round(timeoutMs / 1000)}s). Phiên có thể vẫn đang chạy trên server — hãy xem tab Lịch sử chạy.`);
+      ab.code = 'TIMEOUT';
+      throw ab;
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function boot() {
+  const st = await api('/api/auth/bootstrap-status');
+  hasUsers = st.has_users;
+  document.getElementById('authTitle').textContent = hasUsers ? 'Đăng nhập vào Server' : 'Khởi tạo tài khoản Admin đầu tiên';
+  document.getElementById('authBtn').textContent = hasUsers ? 'Đăng nhập' : 'Tạo Admin & Đăng nhập';
+  if (hasUsers) {
+    try {
+      const sess = await api('/api/auth/session');
+      if (sess && sess.user) onAuthed(sess.user);
+    } catch (_) {}
+  }
+}
+async function submitAuth() {
+  const username = document.getElementById('uName').value, password = document.getElementById('uPass').value;
+  try {
+    const url = hasUsers ? '/api/auth/login' : '/api/auth/register';
+    const res = await api(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({username, password}) });
+    onAuthed(res.user);
+  } catch (e) { document.getElementById('authMsg').textContent = 'Lỗi: ' + e.message; }
+}
+function onAuthed(user) {
+  currentUser = user;
+  document.getElementById('authCard').classList.add('hidden');
+  document.getElementById('appCard').classList.remove('hidden');
+  document.getElementById('userBar').classList.remove('hidden');
+  document.getElementById('userLabel').textContent = `${user.username} (${user.role})`;
+  if (user.role === 'admin') {
+    document.getElementById('adminTabBtn').classList.remove('hidden');
+    loadAdminUsers();
+    loadAdminAiSettings();
+  }
+  refreshAll();
+}
+async function logout() {
+  execBusy = false;
+  wasAnyRunning = false;
+  if (runsPollTimer) { clearTimeout(runsPollTimer); runsPollTimer = null; }
+  await api('/api/auth/logout', { method:'POST' });
+  location.reload();
+}
+async function refreshAll() {
+  await Promise.all([loadStats(), loadFiles(), loadRuns(), loadTemplates(), loadFeedback()]);
+}
+async function loadStats() {
+  try {
+    const s = await api('/api/stats');
+    const acts = Object.entries(s.by_action || {}).map(([k, v]) => `${esc(k)}: ${Number(v)}`).join(' · ');
+    document.getElementById('statsBar').innerHTML = `<b>Tổng quan workspace:</b> ${Number(s.files_count)} tệp · ${Number(s.runs_total)} phiên (${Number(s.runs_completed)} hoàn tất, ${Number(s.runs_failed)} lỗi) · ${Number(s.templates_count)} template` + (acts ? ` <span style="color:#64748b;">| ${acts}</span>` : '');
+  } catch (_) {}
+}
+function onUploadDrag(e, isOver) {
+  e.preventDefault();
+  const dz = document.getElementById('uploadDropZone');
+  if (dz) dz.classList.toggle('drag', !!isOver);
+}
+async function onUploadDrop(e) {
+  e.preventDefault();
+  onUploadDrag(e, false);
+  const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+  await uploadFilesList(files);
+}
+async function uploadFile() {
+  const input = document.getElementById('fileInput');
+  const files = Array.from(input.files || []);
+  await uploadFilesList(files);
+  input.value = '';
+}
+async function uploadFilesList(files) {
+  if (!files || !files.length) return;
+  let okCount = 0;
+  const errs = [];
+  let lastInfo = '';
+  const heal = !!(document.getElementById('uploadAutoHeal') && document.getElementById('uploadAutoHeal').checked);
+  const uploadUrl = '/api/files/upload' + (heal ? '?auto_heal=true' : '');
+  for (const f of files) {
+    const fd = new FormData(); fd.append('file', f);
+    try {
+      const r = await api(uploadUrl, { method:'POST', body: fd, timeoutMs: 60000 });
+      okCount++;
+      lastInfo = `${r.orig_name} (${r.row_count} dòng)`;
+    } catch (e) {
+      errs.push(`${f.name}: ${e.message}`);
+    }
+  }
+  if (files.length === 1 && okCount === 1) {
+    document.getElementById('jobMsg').textContent = `Đã nạp ${lastInfo}`;
+  } else if (errs.length === 0) {
+    document.getElementById('jobMsg').textContent = `Đã nạp ${okCount}/${files.length} tệp thành công.`;
+  } else if (okCount > 0) {
+    document.getElementById('jobMsg').textContent = `Đã nạp ${okCount}/${files.length} tệp. Lỗi: ${errs.join(' | ')}`;
+  } else {
+    document.getElementById('jobMsg').textContent = 'Lỗi nạp: ' + errs.join(' | ');
+  }
+  if (okCount > 0) await Promise.all([loadFiles(), loadStats()]);
+}
+function _fillSheets(selectId, fileObj) {
+  const el = document.getElementById(selectId);
+  if (!el) return;
+  const sheets = (fileObj && Array.isArray(fileObj.sheets)) ? fileObj.sheets : [];
+  el.innerHTML = sheets.length
+    ? sheets.map(sh => `<option value="${esc(sh)}">${esc(sh)}</option>`).join('')
+    : '<option value="">(Mặc định)</option>';
+}
+function _fillColSelect(selectId, headers, includeBlank, prevVal) {
+  const el = document.getElementById(selectId);
+  if (!el) return;
+  const cols = Array.isArray(headers) ? headers : [];
+  const opts = [];
+  if (includeBlank) opts.push('<option value="">-- Không chọn --</option>');
+  cols.forEach(c => opts.push(`<option value="${esc(c)}">${esc(c)}</option>`));
+  if (prevVal && !cols.includes(prevVal)) opts.push(`<option value="${esc(prevVal)}">${esc(prevVal)}</option>`);
+  el.innerHTML = opts.join('') || '<option value="">-- Chưa có cột --</option>';
+  if (prevVal && Array.from(el.options).some(o => o.value === prevVal)) {
+    el.value = prevVal;
+  } else if (!includeBlank && cols.length) {
+    el.value = cols[0];
+  }
+}
+function _currentSrcHeaders() {
+  if (Array.isArray(activeSrcHeaders)) return activeSrcHeaders;
+  const srcId = Number(document.getElementById('srcSelect').value);
+  const src = loadedFiles.find(f => Number(f.id) === srcId);
+  return (src && Array.isArray(src.headers)) ? src.headers : [];
+}
+function _currentRefHeaders() {
+  if (Array.isArray(activeRefHeaders)) return activeRefHeaders;
+  const refId = Number(document.getElementById('refSelect').value);
+  const ref = loadedFiles.find(f => Number(f.id) === refId);
+  return (ref && Array.isArray(ref.headers)) ? ref.headers : [];
+}
+function renderColChips() {
+  const wrap = document.getElementById('pbColChips');
+  if (!wrap) return;
+  const headers = _currentSrcHeaders();
+  const chosen = new Set(pbSelectedCols);
+  wrap.innerHTML = headers.map((h, i) => `<button type="button" class="chip${chosen.has(h) ? ' on' : ''}" onclick="toggleColChip(${i})">${esc(h)}</button>`).join('');
+}
+function toggleColChip(idx) {
+  const headers = _currentSrcHeaders();
+  const col = headers[idx];
+  if (!col) return;
+  const list = [...pbSelectedCols];
+  const pos = list.indexOf(col);
+  if (pos >= 0) list.splice(pos, 1); else list.push(col);
+  pbSelectedCols = list;
+  const el = document.getElementById('pbCols');
+  if (el) el.value = list.join(', ');
+  renderColChips();
+  syncPlanFromBuilder();
+}
+function onPbColsInput() {
+  const el = document.getElementById('pbCols');
+  const raw = String(el ? el.value : '').trim();
+  const headers = _currentSrcHeaders();
+  if (!raw) {
+    pbSelectedCols = [];
+  } else if (headers.includes(raw)) {
+    pbSelectedCols = [raw];
+  } else {
+    pbSelectedCols = raw.split(',').map(s => s.trim()).filter(Boolean);
+  }
+  renderColChips();
+  syncPlanFromBuilder();
+}
+function renderKeyChips() {
+  const wrap = document.getElementById('pbKeyChips');
+  if (!wrap) return;
+  const headers = _currentSrcHeaders();
+  const mainKey = document.getElementById('pbKey') ? document.getElementById('pbKey').value : '';
+  const extraEl = document.getElementById('pbExtraKeys');
+  const chosen = new Set(String(extraEl ? extraEl.value : '').split(',').map(s => s.trim()).filter(Boolean));
+  wrap.innerHTML = headers
+    .map((h, i) => h === mainKey ? '' : `<button type="button" class="chip${chosen.has(h) ? ' on' : ''}" onclick="toggleKeyChip(${i})">${esc(h)}</button>`)
+    .join('');
+}
+function toggleKeyChip(idx) {
+  const headers = _currentSrcHeaders();
+  const col = headers[idx];
+  const mainKey = document.getElementById('pbKey') ? document.getElementById('pbKey').value : '';
+  if (!col || col === mainKey) return;
+  const extraEl = document.getElementById('pbExtraKeys');
+  if (!extraEl) return;
+  const list = String(extraEl.value || '').split(',').map(s => s.trim()).filter(s => s && s !== mainKey);
+  const pos = list.indexOf(col);
+  if (pos >= 0) list.splice(pos, 1); else list.push(col);
+  extraEl.value = list.join(', ');
+  renderKeyChips();
+  syncPlanFromBuilder();
+}
+function _fillSortAndFilterCols(hdrs, act, prevSort = '', prevF2Col = '') {
+  const f2Sel = document.getElementById('pbFilter2Col');
+  if (f2Sel) {
+    const keepF2 = prevF2Col || '';
+    f2Sel.innerHTML = '<option value="">-- Không lọc phụ --</option>' + (hdrs || []).map(h => `<option value="${esc(h)}">${esc(h)}</option>`).join('');
+    f2Sel.value = (hdrs || []).includes(keepF2) ? keepF2 : '';
+  }
+  const sbSel = document.getElementById('pbSortBy');
+  if (sbSel) {
+    const opts = act === 'summary'
+      ? [['', '-- Mặc định --'], ['value', 'Giá trị tổng hợp'], ['count', 'Số dòng'], ['key', 'Nhóm chuẩn hóa']]
+      : [['', '-- Mặc định --']].concat((hdrs || []).map(h => [h, h]));
+    sbSel.innerHTML = opts.map(([v, lbl]) => `<option value="${esc(v)}">${esc(lbl)}</option>`).join('');
+    const keepSort = prevSort || '';
+    sbSel.value = opts.some(([v]) => v === keepSort) ? keepSort : '';
+  }
+}
+function syncBuilderVisibility() {
+  const act = document.getElementById('pbAction').value;
+  const show = (id, yes) => { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', !yes); };
+  show('pbValueWrap', act === 'summary');
+  show('pbAggWrap', act === 'summary');
+  show('pbFilterWrap', act === 'filter');
+  show('pbFilter2Wrap', act === 'filter');
+  show('pbSortWrap', act === 'filter' || act === 'summary');
+  show('pbRefKeyWrap', act === 'lookup' || act === 'verify');
+  show('pbRefValWrap', act === 'lookup');
+  show('pbExtraKeysWrap', act === 'summary' || act === 'lookup');
+  show('pbExtraRefKeysWrap', act === 'lookup');
+  show('pbThrWrap', act === 'dedupe');
+  show('pbFoldWrap', act === 'dedupe');
+  show('pbColsWrap', ['filter', 'verify', 'scan', 'split', 'dedupe', 'summary'].includes(act));
+  show('pbLenientWrap', act === 'summary');
+  show('pbDatesWrap', ['summary', 'lookup', 'verify', 'scan', 'split'].includes(act));
+  show('pbCleanOutWrap', ['summary', 'lookup', 'filter', 'clean'].includes(act));
+  const keyLbl = document.getElementById('pbKeyLabel');
+  if (keyLbl) {
+    const map = { summary:'Cột nhóm', filter:'Cột lọc chính', lookup:'Cột khóa nguồn', verify:'Cột khóa nguồn', clean:'Cột làm sạch', split:'Cột tách file', scan:'Cột khóa kiểm trùng (tuỳ chọn)', dedupe:'Cột chính so sánh' };
+    keyLbl.textContent = map[act] || 'Cột khóa / chính';
+  }
+  const colsLbl = document.getElementById('pbColsLabel');
+  if (colsLbl) {
+    const cmap = { filter:'Cột trích xuất (để trống = tất cả)', verify:'Cột so sánh giá trị', scan:'Cột quét ô trống/lỗi', split:'Cột xuất (để trống = tất cả)', dedupe:'Cột so sánh bổ sung', summary:'Cột giá trị bổ sung (tuỳ chọn)' };
+    colsLbl.textContent = cmap[act] || 'Cột bổ sung';
+  }
+}
+function syncPlanFromBuilder() {
+  const act = document.getElementById('pbAction').value;
+  const plan = { action: act };
+  const key = document.getElementById('pbKey').value || '';
+  const extraK = (act === 'summary' || act === 'lookup') && document.getElementById('pbExtraKeys')
+    ? String(document.getElementById('pbExtraKeys').value || '').split(',').map(s => s.trim()).filter(s => s && s !== key)
+    : [];
+  const fullKey = [key, ...extraK].filter(Boolean).join(', ');
+  if (fullKey || act !== 'scan') plan.key = fullKey;
+  const hasDelimInCols = pbSelectedCols.some(c => /[,;\n]/.test(c));
+  const colsPayload = pbSelectedCols.length ? (hasDelimInCols ? [...pbSelectedCols] : pbSelectedCols.join(', ')) : '';
+  if (act === 'summary') {
+    const agg = document.getElementById('pbAgg').value || 'sum';
+    plan.agg = agg;
+    if (agg !== 'count') plan.value = document.getElementById('pbValue').value || '';
+    if (colsPayload) plan.selected_columns = colsPayload;
+  } else if (act === 'filter') {
+    plan.value = String(document.getElementById('pbFilterVal').value || '*').trim() || '*';
+    if (colsPayload) plan.selected_columns = colsPayload;
+    const f2c = document.getElementById('pbFilter2Col') ? document.getElementById('pbFilter2Col').value : '';
+    const f2v = document.getElementById('pbFilter2Val') ? document.getElementById('pbFilter2Val').value.trim() : '';
+    const flts = [];
+    if (f2c && f2v) flts.push({ column: f2c, value: f2v });
+    if (pbExtraFiltersTail.length) flts.push(...pbExtraFiltersTail);
+    if (flts.length) plan.filters = flts;
+  } else if (act === 'lookup') {
+    const rk = document.getElementById('pbRefKey').value || '';
+    const extraRK = document.getElementById('pbExtraRefKeys')
+      ? String(document.getElementById('pbExtraRefKeys').value || '').split(',').map(s => s.trim()).filter(s => s && s !== rk)
+      : [];
+    plan.ref_key = [rk, ...extraRK].filter(Boolean).join(', ');
+    plan.ref_value = document.getElementById('pbRefValue').value || '';
+  } else if (act === 'verify') {
+    plan.ref_key = document.getElementById('pbRefKey').value || '';
+    if (colsPayload) plan.selected_columns = colsPayload;
+  } else if (act === 'dedupe') {
+    if (colsPayload) plan.selected_columns = colsPayload;
+    const thr = Number(document.getElementById('pbThreshold').value);
+    plan.threshold = Number.isFinite(thr) ? thr : 0.85;
+    plan.fold_diacritics = !!document.getElementById('pbFold').checked;
+  } else if (act === 'scan' || act === 'split') {
+    if (colsPayload) plan.selected_columns = colsPayload;
+  }
+  const lenEl = document.getElementById('pbLenient');
+  const dtEl = document.getElementById('pbDates');
+  const coEl = document.getElementById('pbCleanOut');
+  if (lenEl && act === 'summary') plan.lenient_numbers = !!lenEl.checked;
+  if (dtEl && ['summary', 'lookup', 'verify', 'scan', 'split'].includes(act)) plan.allow_dates = !!dtEl.checked;
+  if (coEl && ['summary', 'lookup', 'filter', 'clean'].includes(act)) plan.clean_output = !!coEl.checked;
+  if (act === 'filter' || act === 'summary') {
+    const sb = document.getElementById('pbSortBy') ? document.getElementById('pbSortBy').value : '';
+    const so = document.getElementById('pbSortOrder') ? document.getElementById('pbSortOrder').value : 'desc';
+    const limRaw = document.getElementById('pbLimit') ? Number(document.getElementById('pbLimit').value) : 0;
+    if (sb) { plan.sort_by = sb; plan.sort_order = so || 'desc'; }
+    if (Number.isInteger(limRaw) && limRaw >= 1 && limRaw <= 20000) {
+      plan.limit = limRaw;
+      if (!plan.sort_order) plan.sort_order = so || 'desc';
+    }
+  }
+  document.getElementById('planJson').value = JSON.stringify(plan, null, 2);
+  invalidateMultiIfStale();
+  invalidateSingleIfStale();
+  invalidatePropose();
+}
+function onBuilderActionChange() {
+  syncBuilderVisibility();
+  const act = document.getElementById('pbAction').value;
+  const hdrs = _currentSrcHeaders();
+  _fillColSelect('pbKey', hdrs, act === 'scan', document.getElementById('pbKey').value);
+  _fillSortAndFilterCols(hdrs, act, '', document.getElementById('pbFilter2Col') ? document.getElementById('pbFilter2Col').value : '');
+  renderKeyChips();
+  syncPlanFromBuilder();
+}
+function syncBuilderFromPlan(plan) {
+  if (!plan || typeof plan !== 'object') return;
+  const actSel = document.getElementById('pbAction');
+  if (actSel && Array.from(actSel.options).some(o => o.value === plan.action)) {
+    actSel.value = plan.action;
+  }
+  syncBuilderVisibility();
+  const srcHdrs = _currentSrcHeaders();
+  const refHdrs = _currentRefHeaders();
+  const kParts = String(plan.key || '').split(',').map(s => s.trim()).filter(Boolean);
+  const rkParts = String(plan.ref_key || '').split(',').map(s => s.trim()).filter(Boolean);
+  const isMultiKey = plan.action === 'summary' || plan.action === 'lookup';
+  _fillColSelect('pbKey', srcHdrs, plan.action === 'scan', (isMultiKey && kParts.length > 1) ? kParts[0] : (plan.key || ''));
+  if (document.getElementById('pbExtraKeys')) {
+    document.getElementById('pbExtraKeys').value = (isMultiKey && kParts.length > 1) ? kParts.slice(1).join(', ') : '';
+  }
+  _fillColSelect('pbValue', srcHdrs, false, plan.value || '');
+  _fillColSelect('pbRefKey', refHdrs, false, (plan.action === 'lookup' && rkParts.length > 1) ? rkParts[0] : (plan.ref_key || ''));
+  if (document.getElementById('pbExtraRefKeys')) {
+    document.getElementById('pbExtraRefKeys').value = (plan.action === 'lookup' && rkParts.length > 1) ? rkParts.slice(1).join(', ') : '';
+  }
+  _fillColSelect('pbRefValue', refHdrs, false, plan.ref_value || '');
+  if (plan.agg) document.getElementById('pbAgg').value = plan.agg;
+  if (plan.action === 'filter') document.getElementById('pbFilterVal').value = plan.value || '*';
+  if (Array.isArray(plan.selected_columns)) {
+    pbSelectedCols = plan.selected_columns.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim());
+  } else {
+    const rawSel = String(plan.selected_columns || '').trim();
+    pbSelectedCols = !rawSel ? [] : (srcHdrs.includes(rawSel) ? [rawSel] : rawSel.split(',').map(s => s.trim()).filter(Boolean));
+  }
+  document.getElementById('pbCols').value = pbSelectedCols.join(', ');
+  if (typeof plan.threshold === 'number') document.getElementById('pbThreshold').value = plan.threshold;
+  if (typeof plan.fold_diacritics === 'boolean') document.getElementById('pbFold').checked = plan.fold_diacritics;
+  if (typeof plan.lenient_numbers === 'boolean' && document.getElementById('pbLenient')) {
+    document.getElementById('pbLenient').checked = plan.lenient_numbers;
+  }
+  if (typeof plan.allow_dates === 'boolean' && document.getElementById('pbDates')) {
+    document.getElementById('pbDates').checked = plan.allow_dates;
+  }
+  if (typeof plan.clean_output === 'boolean' && document.getElementById('pbCleanOut')) {
+    document.getElementById('pbCleanOut').checked = plan.clean_output;
+  }
+  const flts = Array.isArray(plan.filters) ? plan.filters : [];
+  const f2First = flts.length && flts[0] && typeof flts[0] === 'object' ? flts[0] : null;
+  pbExtraFiltersTail = flts.length > 1 ? flts.slice(1) : [];
+  _fillSortAndFilterCols(srcHdrs, plan.action, plan.sort_by || '', f2First ? (f2First.column || '') : '');
+  if (document.getElementById('pbFilter2Val')) document.getElementById('pbFilter2Val').value = f2First ? (f2First.value || '') : '';
+  if (document.getElementById('pbSortOrder')) document.getElementById('pbSortOrder').value = plan.sort_order || 'desc';
+  if (document.getElementById('pbLimit')) document.getElementById('pbLimit').value = plan.limit ? String(plan.limit) : '';
+  renderKeyChips();
+  renderColChips();
+}
+function renderFileSample(s) {
+  const box = document.getElementById('fileSampleBox');
+  if (!box) return;
+  const cols = Array.isArray(s.headers) ? s.headers : [];
+  const rows = Array.isArray(s.sample_rows) ? s.sample_rows : [];
+  const tbl = cols.length
+    ? `<div style="overflow:auto;max-height:260px;margin-top:6px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;"><table><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr>${rows.map(rw => `<tr>${rw.map(cell => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</table></div>`
+    : '<div class="msg">Không có dữ liệu mẫu.</div>';
+  box.classList.remove('hidden');
+  box.innerHTML = `<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px;"><div class="row" style="justify-content:space-between;align-items:center;"><span style="font-size:13px;"><b>Mẫu bảng:</b> ${esc(s.orig_name)} · sheet <b>${esc(s.sheet)}</b> · dòng tiêu đề ${Number(s.header_row)} · ${Number(s.row_count)} dòng</span><button type="button" class="danger" onclick="document.getElementById('fileSampleBox').classList.add('hidden')">Đóng</button></div>${tbl}</div>`;
+}
+async function toggleFileSample() {
+  const box = document.getElementById('fileSampleBox');
+  if (!box) return;
+  if (!box.classList.contains('hidden')) {
+    box.classList.add('hidden');
+    return;
+  }
+  const srcId = Number(document.getElementById('srcSelect').value);
+  if (!srcId) return;
+  const sheet = document.getElementById('srcSheet').value || '';
+  const hrow = Math.max(1, Number(document.getElementById('srcHeader').value) || 1);
+  try {
+    const s = await api(`/api/files/${srcId}/sample?sheet=${encodeURIComponent(sheet)}&header_row=${hrow}&limit=10`);
+    renderFileSample(s);
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi đọc mẫu bảng: ' + e.message; }
+}
+async function onSheetOrHeaderChange(side) {
+  invalidateMultiIfStale();
+  invalidateSingleIfStale();
+  invalidatePropose();
+  const isSrc = side === 'src';
+  const fid = Number(document.getElementById(isSrc ? 'srcSelect' : 'refSelect').value);
+  if (!fid) return;
+  const sheet = document.getElementById(isSrc ? 'srcSheet' : 'refSheet').value || '';
+  const hrow = Math.max(1, Number(document.getElementById(isSrc ? 'srcHeader' : 'refHeader').value) || 1);
+  try {
+    const s = await api(`/api/files/${fid}/sample?sheet=${encodeURIComponent(sheet)}&header_row=${hrow}&limit=10`);
+    const hdrs = Array.isArray(s.headers) ? s.headers : [];
+    if (isSrc) {
+      activeSrcHeaders = hdrs;
+      const meta = document.getElementById('srcMeta');
+      if (meta) {
+        const fWarn = Number(s.formula_cells || 0) > 0 ? ` · ⚠ ${Number(s.formula_cells)} ô công thức (chỉ đọc giá trị đã lưu)` : '';
+        meta.textContent = `Cột nguồn (${hdrs.length} · sheet ${s.sheet} · dòng tiêu đề ${Number(s.header_row)}): ${hdrs.join(', ')}${fWarn}`;
+      }
+      const act = document.getElementById('pbAction') ? document.getElementById('pbAction').value : 'summary';
+      _fillColSelect('pbKey', hdrs, act === 'scan', '');
+      const defVal = hdrs.length > 1 ? hdrs[hdrs.length - 1] : (hdrs[0] || '');
+      _fillColSelect('pbValue', hdrs, false, defVal);
+      if (document.getElementById('pbExtraKeys')) document.getElementById('pbExtraKeys').value = '';
+      pbSelectedCols = [];
+      pbExtraFiltersTail = [];
+      _fillSortAndFilterCols(hdrs, act, '', '');
+      if (document.getElementById('pbFilter2Val')) document.getElementById('pbFilter2Val').value = '';
+      if (document.getElementById('pbCols')) document.getElementById('pbCols').value = '';
+      renderKeyChips();
+      renderColChips();
+      syncPlanFromBuilder();
+      const box = document.getElementById('fileSampleBox');
+      if (box && !box.classList.contains('hidden')) renderFileSample(s);
+    } else {
+      activeRefHeaders = hdrs;
+      _fillColSelect('pbRefKey', hdrs, false, '');
+      const defRefVal = hdrs.length > 1 ? hdrs[hdrs.length - 1] : (hdrs[0] || '');
+      _fillColSelect('pbRefValue', hdrs, false, defRefVal);
+      if (document.getElementById('pbExtraRefKeys')) document.getElementById('pbExtraRefKeys').value = '';
+      syncPlanFromBuilder();
+    }
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi đọc sheet/tiêu đề: ' + e.message; }
+}
+function syncFileMeta() {
+  activeSrcHeaders = null;
+  activeRefHeaders = null;
+  const box = document.getElementById('fileSampleBox');
+  if (box) box.classList.add('hidden');
+  const srcId = Number(document.getElementById('srcSelect').value);
+  const refId = Number(document.getElementById('refSelect').value);
+  const src = loadedFiles.find(f => Number(f.id) === srcId);
+  const ref = loadedFiles.find(f => Number(f.id) === refId);
+  _fillSheets('srcSheet', src);
+  _fillSheets('refSheet', ref);
+  const sh = document.getElementById('srcHeader'), rh = document.getElementById('refHeader');
+  if (sh) sh.value = Number((src && src.header_row) || 1);
+  if (rh) rh.value = Number((ref && ref.header_row) || 1);
+  const meta = document.getElementById('srcMeta');
+  if (meta) {
+    const hInfo = src && Number(src.header_row || 1) > 1 ? ` · dòng tiêu đề ${Number(src.header_row)}` : '';
+    const healInfo = src && src.auto_heal ? ' · đã chữa ô gộp' : '';
+    const fWarn = src && Number(src.formula_cells || 0) > 0 ? ` · ⚠ ${Number(src.formula_cells)} ô công thức (chỉ đọc giá trị đã lưu)` : '';
+    meta.textContent = src ? `Cột nguồn (${(src.headers || []).length}${hInfo}${healInfo}): ${(src.headers || []).join(', ')}${fWarn}` : '';
+  }
+  const srcHdrSet = new Set(src && Array.isArray(src.headers) ? src.headers : []);
+  pbSelectedCols = pbSelectedCols.filter(c => srcHdrSet.has(c));
+  if (document.getElementById('pbCols')) document.getElementById('pbCols').value = pbSelectedCols.join(', ');
+  const act = document.getElementById('pbAction') ? document.getElementById('pbAction').value : 'summary';
+  _fillColSelect('pbKey', src ? src.headers : [], act === 'scan', document.getElementById('pbKey') ? document.getElementById('pbKey').value : '');
+  const defVal = src && Array.isArray(src.headers) && src.headers.length > 1 ? src.headers[src.headers.length - 1] : '';
+  _fillColSelect('pbValue', src ? src.headers : [], false, (document.getElementById('pbValue') && document.getElementById('pbValue').value) || defVal);
+  _fillColSelect('pbRefKey', ref ? ref.headers : [], false, document.getElementById('pbRefKey') ? document.getElementById('pbRefKey').value : '');
+  const defRefVal = ref && Array.isArray(ref.headers) && ref.headers.length > 1 ? ref.headers[ref.headers.length - 1] : '';
+  _fillColSelect('pbRefValue', ref ? ref.headers : [], false, (document.getElementById('pbRefValue') && document.getElementById('pbRefValue').value) || defRefVal);
+  pbExtraFiltersTail = [];
+  _fillSortAndFilterCols(src ? src.headers : [], act, document.getElementById('pbSortBy') ? document.getElementById('pbSortBy').value : '', document.getElementById('pbFilter2Col') ? document.getElementById('pbFilter2Col').value : '');
+  syncBuilderVisibility();
+  renderKeyChips();
+  renderColChips();
+  if (src && !document.getElementById('planJson').value.trim()) syncPlanFromBuilder();
+  invalidateMultiIfStale();
+  invalidateSingleIfStale();
+  invalidatePropose();
+}
+function toggleAllFiles(checked) {
+  document.querySelectorAll('.mergeChk').forEach(el => { el.checked = !!checked; });
+  updateSelectedFilesCount();
+}
+function updateSelectedFilesCount() {
+  const all = Array.from(document.querySelectorAll('.mergeChk'));
+  const checked = all.filter(el => el.checked).length;
+  const badge = document.getElementById('selectedFilesCount');
+  if (badge) badge.textContent = `Đã chọn ${checked} tệp`;
+  const master = document.getElementById('mergeChkAll');
+  if (master) master.checked = all.length > 0 && checked === all.length;
+  invalidateMultiPreview(false);
+}
+async function loadFiles() {
+  const res = await api('/api/files');
+  loadedFiles = res.files || [];
+  const s = document.getElementById('srcSelect'), r = document.getElementById('refSelect');
+  const prevSrc = s.value, prevRef = r.value;
+  s.innerHTML = ''; r.innerHTML = '<option value="">-- Không dùng --</option>';
+  loadedFiles.forEach(f => {
+    const opt = `<option value="${Number(f.id)}">#${Number(f.id)} ${esc(f.orig_name)} (${Number(f.row_count)} dòng)</option>`;
+    s.innerHTML += opt; r.innerHTML += opt;
+  });
+  if (prevSrc && Array.from(s.options).some(o => o.value === prevSrc)) s.value = prevSrc;
+  if (prevRef && Array.from(r.options).some(o => o.value === prevRef)) r.value = prevRef;
+  syncFileMeta();
+  const rows = loadedFiles.map(f => `<tr><td><input type="checkbox" class="mergeChk" value="${Number(f.id)}" onchange="updateSelectedFilesCount()" style="width:auto;" /></td><td>#${Number(f.id)}</td><td>${esc(f.orig_name)}</td><td>${esc((f.sheets || []).join(', '))}</td><td>${esc((f.headers || []).slice(0, 6).join(', '))}</td><td>${Number(f.row_count)}</td><td><button class="danger" onclick="delFile(${Number(f.id)})">Xóa</button></td></tr>`).join('');
+  document.getElementById('tab-files').innerHTML = `<div class="row" style="margin-bottom:10px;justify-content:space-between;align-items:center;"><div style="font-size:13px;color:#475569;"><span id="selectedFilesCount" style="font-weight:600;color:#0f172a;">Đã chọn 0 tệp</span> · Chọn >= 2 file rồi bấm Merge (CSV/XLSX cùng cột) hoặc chạy hàng loạt Batch theo kế hoạch JSON hiện tại.</div><div class="row" style="gap:6px;align-items:center;"><label style="display:flex;align-items:center;gap:4px;margin:0;font-size:12px;cursor:pointer;"><input id="mergeSrcCol" type="checkbox" onchange="invalidateMultiIfStale()" style="width:auto;" /> Thêm cột Nguon_tep</label><button class="sec" onclick="previewMerge()">Xem trước Merge</button><button class="sec" onclick="previewBatch('scan')">Batch Scan</button><button class="sec" onclick="previewBatch('verify')">Batch Verify</button><select id="batchActionSel" style="width:auto;padding:5px 8px;font-size:12px;"><option value="summary">summary</option><option value="clean">clean</option><option value="filter">filter</option><option value="lookup">lookup</option></select><button class="sec" onclick="previewBatch(document.getElementById('batchActionSel').value)">Batch XLSX</button></div></div><table><tr><th><label style="display:flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input id="mergeChkAll" type="checkbox" onchange="toggleAllFiles(this.checked)" style="width:auto;" /> Chọn</label></th><th>ID</th><th>Tên file</th><th>Sheets</th><th>Cột</th><th>Số dòng</th><th></th></tr>${rows}</table>`;
+  invalidateMultiPreview(false);
+}
+async function delFile(id) {
+  try {
+    await api('/api/files/' + Number(id), { method: 'DELETE' });
+    if (activeF6b && Number(activeF6b.source_file_id) === Number(id)) closeF6bBox();
+    else if (lastPreview && lastPreview._f6b && Number(lastPreview._f6b.source_file_id) === Number(id)) invalidateF6bPreview(false);
+    invalidateMultiPreview(false);
+    document.getElementById('jobMsg').textContent = `Đã xóa file #${Number(id)}.`;
+    await Promise.all([loadFiles(), loadRuns()]);
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi xóa file: ' + e.message; }
+}
+function renderPreview(res) {
+  const box = document.getElementById('previewBox');
+  if (!box) return;
+  const p = res.preview || {};
+  const labelMap = {
+    rows: 'Số dòng', source_rows: 'Dòng nguồn', groups: 'Số nhóm',
+    matched: 'Khớp', matched_rows: 'Dòng khớp', mismatched: 'Lệch', mismatch_rows: 'Dòng lệch',
+    missing_in_ref: 'Thiếu bên đối chiếu', duplicate_keys: 'Khóa trùng', blank_keys: 'Khóa trống',
+    issues_total: 'Tổng vấn đề', files: 'Số tệp', total_rows: 'Tổng dòng',
+    rows_to_remove: 'Dòng sẽ loại', rows_to_remain: 'Dòng giữ lại',
+    groups_resolved: 'Nhóm đã chọn', groups_unresolved: 'Nhóm chưa chọn',
+  };
+  const pills = Object.entries(res.stats || {})
+    .map(([k, v]) => `<span class="pill"><b>${esc(labelMap[k] || k)}</b>: ${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</span>`)
+    .join('');
+  const cols = p.columns || p.schema || [];
+  const rows = Array.isArray(p.sample_rows) ? p.sample_rows.slice(0, 20) : [];
+  const warns = Array.isArray(p.warnings) && p.warnings.length
+    ? `<div style="color:#b45309;margin-top:4px;">Cảnh báo: ${p.warnings.map(w => esc(w)).join('; ')}</div>` : '';
+  const scope = p.scope ? `<div style="color:#475569;margin-top:4px;">${esc(p.scope)}</div>` : '';
+  const tbl = cols.length && rows.length
+    ? `<div style="overflow:auto;margin-top:8px;max-height:320px;border:1px solid #e2e8f0;border-radius:6px;background:#fff;"><table><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr>${rows.map(rw => `<tr>${rw.map(cell => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</table></div>`
+    : '';
+  box.innerHTML = `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;margin-top:6px;"><div class="stat-pills">${pills || '<span class="pill">Đã tạo bản xem trước.</span>'}</div>${scope}${warns}${tbl}</div>`;
+}
+function closeCloudPiiBox() {
+  pendingCloudApproval = null;
+  const box = document.getElementById('cloudPiiBox');
+  if (box) {
+    box.innerHTML = '';
+    box.classList.add('hidden');
+  }
+}
+function invalidatePropose() {
+  ++proposeSeq;
+  closeCloudPiiBox();
+}
+function isProposeContextCurrent(meta) {
+  if (!meta || meta.seq !== proposeSeq) return false;
+  const srcEl = document.getElementById('srcSelect');
+  const refEl = document.getElementById('refSelect');
+  const shEl = document.getElementById('srcSheet');
+  const hrEl = document.getElementById('srcHeader');
+  const rshEl = document.getElementById('refSheet');
+  const rhrEl = document.getElementById('refHeader');
+  const prEl = document.getElementById('promptBox');
+  const pjEl = document.getElementById('planJson');
+  const engEl = document.getElementById('aiEngineMode');
+  return Number(srcEl ? srcEl.value : 0) === meta.source_file_id
+    && (refEl && refEl.value ? Number(refEl.value) : null) === meta.ref_file_id
+    && (shEl ? (shEl.value || '') : '') === meta.sheet
+    && Math.max(1, Number(hrEl ? hrEl.value : 1) || 1) === meta.header_row
+    && (rshEl ? (rshEl.value || '') : '') === meta.ref_sheet
+    && Math.max(1, Number(rhrEl ? rhrEl.value : 1) || 1) === meta.ref_header_row
+    && (prEl ? prEl.value : '') === meta.prompt
+    && (pjEl ? pjEl.value : '') === meta.planJson
+    && (engEl ? engEl.value : 'heuristic') === meta.engine_mode;
+}
+async function proposePlan(cloudToken = '') {
+  const source_file_id = Number(document.getElementById('srcSelect').value);
+  const refVal = document.getElementById('refSelect').value;
+  const ref_file_id = refVal ? Number(refVal) : null;
+  const prompt = document.getElementById('promptBox').value;
+  const sheet = document.getElementById('srcSheet').value || '';
+  const header_row = Math.max(1, Number(document.getElementById('srcHeader').value) || 1);
+  const ref_sheet = document.getElementById('refSheet').value || '';
+  const ref_header_row = Math.max(1, Number(document.getElementById('refHeader').value) || 1);
+  const engine_mode = document.getElementById('aiEngineMode') ? document.getElementById('aiEngineMode').value : 'heuristic';
+  const meta = {
+    seq: ++proposeSeq,
+    source_file_id,
+    ref_file_id,
+    sheet,
+    header_row,
+    ref_sheet,
+    ref_header_row,
+    prompt,
+    planJson: document.getElementById('planJson').value,
+    engine_mode,
+  };
+  try {
+    if (engine_mode === 'cloud' && !cloudToken) {
+      closeCloudPiiBox();
+      const pv = await api('/api/ai/cloud-preview', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ source_file_id, ref_file_id, prompt, sheet, header_row, ref_sheet, ref_header_row, engine_mode })
+      });
+      if (!isProposeContextCurrent(meta)) return;
+      pendingCloudApproval = { seq: meta.seq, token: pv.cloud_approval_token || '' };
+      const box = document.getElementById('cloudPiiBox');
+      if (box) {
+        const provTxt = (pv.providers && pv.providers.length) ? pv.providers.join(', ') : 'Chưa có khóa Cloud';
+        const refPart = (pv.reference_columns && pv.reference_columns.length)
+          ? `<div><b>Cột đối chiếu sẽ gửi:</b> ${esc(pv.reference_columns.join(', '))}</div>` : '';
+        const noKeyWarn = (!pv.will_send && pv.reason === 'no_cloud_key')
+          ? `<div class="msg-warn" style="margin-top:6px;">⚠ Chưa cấu hình API Key Cloud AI trên máy (cài trong ứng dụng Desktop hoặc biến môi trường).</div>` : '';
+        const canConfirm = !(!pv.will_send && pv.reason === 'no_cloud_key');
+        box.classList.remove('hidden');
+        box.innerHTML = `<div style="background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;padding:10px;">
+          <div><b>Xem trước dữ liệu đã che PII trước khi gửi Cloud AI</b> (không bao giờ gửi dữ liệu hàng)</div>
+          <div style="margin-top:6px;"><b>Nhà cung cấp:</b> ${esc(provTxt)}</div>
+          <div style="margin-top:4px;"><b>Yêu cầu đã che PII:</b> <code>${esc(pv.prompt_masked)}</code></div>
+          <div style="margin-top:4px;"><b>Cột nguồn sẽ gửi:</b> ${esc((pv.source_columns || []).join(', '))}</div>
+          ${refPart}${noKeyWarn}
+          <div class="row" style="margin-top:8px;">
+            <button type="button" onclick="confirmCloudPropose()" ${canConfirm ? '' : 'disabled'}>Xác nhận gửi Cloud AI</button>
+            <button type="button" class="danger" onclick="closeCloudPiiBox()">Hủy (Không gửi)</button>
+          </div>
+        </div>`;
+      }
+      document.getElementById('jobMsg').textContent = 'Đang chờ bạn duyệt nội dung đã che PII trước khi gửi lên Cloud AI.';
+      return;
+    }
+    const res = await api('/api/ai/propose', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        source_file_id, ref_file_id, prompt, sheet, header_row, ref_sheet, ref_header_row, engine_mode,
+        cloud_approval_token: cloudToken || '',
+      })
+    });
+    if (!isProposeContextCurrent(meta)) return;
+    const act = res.plan && res.plan.action;
+    if (res.plan && typeof res.plan === 'object') {
+      const lenEl = document.getElementById('pbLenient');
+      const dtEl = document.getElementById('pbDates');
+      const coEl = document.getElementById('pbCleanOut');
+      if (lenEl && act === 'summary' && typeof res.plan.lenient_numbers !== 'boolean') res.plan.lenient_numbers = !!lenEl.checked;
+      if (dtEl && ['summary', 'lookup', 'verify', 'scan', 'split'].includes(act) && typeof res.plan.allow_dates !== 'boolean') res.plan.allow_dates = !!dtEl.checked;
+      if (coEl && ['summary', 'lookup', 'filter', 'clean'].includes(act) && typeof res.plan.clean_output !== 'boolean') res.plan.clean_output = !!coEl.checked;
+    }
+    document.getElementById('planJson').value = JSON.stringify(res.plan, null, 2);
+    syncBuilderFromPlan(res.plan);
+    invalidateMultiIfStale();
+    lastProposed = { source_file_id, prompt: prompt.trim(), action: String(act || ''), columns: _currentSrcHeaders().slice() };
+    const piiNote = (res.prompt_masked && res.prompt_masked !== prompt.trim())
+      ? ` · PrivacyGuard đã che PII: "${res.prompt_masked}"` : '';
+    document.getElementById('jobMsg').textContent = `Đề xuất (${res.engine}): ${res.plan.action}${piiNote}`;
+    await loadFeedback();
+  } catch (e) {
+    if (!isProposeContextCurrent(meta)) return;
+    document.getElementById('jobMsg').textContent = 'Lỗi AI: ' + e.message;
+  }
+}
+function confirmCloudPropose() {
+  if (!pendingCloudApproval || pendingCloudApproval.seq !== proposeSeq || !pendingCloudApproval.token) return;
+  const tok = pendingCloudApproval.token;
+  closeCloudPiiBox();
+  proposePlan(tok);
+}
+function readSinglePreviewSig() {
+  const srcEl = document.getElementById('srcSelect');
+  const source_file_id = Number(srcEl ? srcEl.value : 0);
+  if (!source_file_id) return null;
+  const planEl = document.getElementById('planJson');
+  let plan;
+  try {
+    plan = JSON.parse(planEl ? planEl.value : '');
+  } catch (_) {
+    return null;
+  }
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return null;
+  const usesRef = plan.action === 'lookup' || plan.action === 'verify';
+  const refEl = document.getElementById('refSelect');
+  const refVal = refEl ? refEl.value : '';
+  const shEl = document.getElementById('srcSheet');
+  const hrEl = document.getElementById('srcHeader');
+  const rshEl = document.getElementById('refSheet');
+  const rhrEl = document.getElementById('refHeader');
+  return canonicalJson({
+    kind: 'single',
+    source_file_id,
+    ref_file_id: usesRef ? (refVal ? Number(refVal) : null) : null,
+    plan,
+    sheet: shEl ? (shEl.value || '') : '',
+    header_row: Math.max(1, Number(hrEl ? hrEl.value : 1) || 1),
+    ref_sheet: usesRef && rshEl ? (rshEl.value || '') : '',
+    ref_header_row: usesRef ? Math.max(1, Number(rhrEl ? rhrEl.value : 1) || 1) : 1,
+  });
+}
+function isSinglePreviewContextCurrent(meta) {
+  if (!meta || meta.seq !== singlePreviewSeq) return false;
+  const curSig = readSinglePreviewSig();
+  return curSig !== null && curSig === meta.sig;
+}
+function invalidateSinglePreview(clearAll = false, msg = '') {
+  ++singlePreviewSeq;
+  pendingSingleMeta = null;
+  if (clearAll || (lastPreview && lastPreview._single)) {
+    lastPreview = null;
+    const tokBox = document.getElementById('tokenBox');
+    const pvBox = document.getElementById('previewBox');
+    if (tokBox) tokBox.textContent = '';
+    if (pvBox) pvBox.innerHTML = '';
+    if (msg) document.getElementById('jobMsg').textContent = msg;
+  }
+  syncExecBtn();
+}
+function invalidateSingleIfStale() {
+  const activeMeta = (lastPreview && lastPreview._single) || pendingSingleMeta;
+  if (activeMeta && !isSinglePreviewContextCurrent(activeMeta)) {
+    invalidateSinglePreview(false);
+  }
+}
+async function previewJob() {
+  const source_file_id = Number(document.getElementById('srcSelect').value);
+  const refVal = document.getElementById('refSelect').value;
+  const sheet = document.getElementById('srcSheet').value || '';
+  const header_row = Math.max(1, Number(document.getElementById('srcHeader').value) || 1);
+  const ref_sheet = document.getElementById('refSheet').value || '';
+  const ref_header_row = Math.max(1, Number(document.getElementById('refHeader').value) || 1);
+  let meta = null;
+  try {
+    const plan = JSON.parse(document.getElementById('planJson').value);
+    if (!plan || typeof plan !== 'object' || Array.isArray(plan)) {
+      throw new Error('Kế hoạch JSON phải là object.');
+    }
+    const sig = readSinglePreviewSig();
+    if (!sig) {
+      throw new Error('Thiếu tệp nguồn hợp lệ để xem trước.');
+    }
+    ++f6bPreviewSeq;
+    ++multiPreviewSeq;
+    pendingMultiMeta = null;
+    invalidateSinglePreview(true);
+    const reqSeq = singlePreviewSeq;
+    meta = { seq: reqSeq, source_file_id, sig };
+    pendingSingleMeta = meta;
+    const res = await api('/api/jobs/preview', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ source_file_id, ref_file_id: refVal ? Number(refVal) : null, prompt: document.getElementById('promptBox').value, plan, sheet, header_row, ref_sheet, ref_header_row })
+    });
+    if (pendingSingleMeta === meta) pendingSingleMeta = null;
+    if (!isSinglePreviewContextCurrent(meta)) return;
+    lastPreview = { ...res, _single: meta };
+    document.getElementById('tokenBox').textContent = `Run #${res.run_id} · Approval token: ${res.approval_token}`;
+    renderPreview(res);
+    syncExecBtn();
+    if (lastProposed && lastProposed.source_file_id === source_file_id && lastProposed.prompt && lastProposed.action && lastProposed.action !== 'clarify' && plan.action && plan.action !== lastProposed.action) {
+      const fbBody = {
+        kind: 'correction', prompt: lastProposed.prompt,
+        predicted_action: lastProposed.action, corrected_action: String(plan.action),
+        columns: lastProposed.columns || [],
+      };
+      lastProposed = null;
+      await api('/api/feedback', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(fbBody) }).catch(() => {});
+      await loadFeedback().catch(() => {});
+    }
+    await loadRuns();
+  } catch (e) {
+    if (meta && pendingSingleMeta === meta) pendingSingleMeta = null;
+    if (meta && !isSinglePreviewContextCurrent(meta)) return;
+    if (!meta) invalidateSinglePreview(false);
+    document.getElementById('jobMsg').textContent = 'Lỗi preview: ' + e.message;
+  }
+}
+function canonicalJson(val) {
+  if (Array.isArray(val)) return '[' + val.map(canonicalJson).join(',') + ']';
+  if (val && typeof val === 'object') {
+    return '{' + Object.keys(val).sort().map(k => JSON.stringify(k) + ':' + canonicalJson(val[k])).join(',') + '}';
+  }
+  return JSON.stringify(val);
+}
+function readSelectedMultiFileIds() {
+  return Array.from(document.querySelectorAll('#tab-files .mergeChk:checked')).map(el => Number(el.value));
+}
+function readMultiPreviewSig(kind, action = '') {
+  const file_ids = readSelectedMultiFileIds();
+  if (kind === 'merge') {
+    const incEl = document.getElementById('mergeSrcCol');
+    return canonicalJson({ kind: 'merge', file_ids, include_source_col: !!(incEl && incEl.checked) });
+  }
+  const planEl = document.getElementById('planJson');
+  const planText = planEl ? planEl.value.trim() : '';
+  let parsedPlan;
+  try {
+    parsedPlan = planText ? JSON.parse(planText) : { action };
+  } catch (_) {
+    return null;
+  }
+  if (!parsedPlan || typeof parsedPlan !== 'object' || Array.isArray(parsedPlan)) return null;
+  const needsRef = action === 'verify' || action === 'lookup';
+  const refEl = document.getElementById('refSelect');
+  const refVal = refEl ? refEl.value : '';
+  const shEl = document.getElementById('srcSheet');
+  const hrEl = document.getElementById('srcHeader');
+  const rshEl = document.getElementById('refSheet');
+  const rhrEl = document.getElementById('refHeader');
+  return canonicalJson({
+    kind: 'batch',
+    action,
+    file_ids,
+    ref_file_id: needsRef ? (refVal ? Number(refVal) : null) : null,
+    plan: { ...parsedPlan, action },
+    sheet: shEl ? (shEl.value || '') : '',
+    header_row: Math.max(1, Number(hrEl ? hrEl.value : 1) || 1),
+    ref_sheet: needsRef && rshEl ? (rshEl.value || '') : '',
+    ref_header_row: needsRef ? Math.max(1, Number(rhrEl ? rhrEl.value : 1) || 1) : 1,
+  });
+}
+function isMultiPreviewContextCurrent(meta) {
+  if (!meta || meta.seq !== multiPreviewSeq) return false;
+  const curSig = readMultiPreviewSig(meta.kind, meta.action);
+  return curSig !== null && curSig === meta.sig;
+}
+function invalidateMultiPreview(clearAll = false, msg = '') {
+  ++multiPreviewSeq;
+  pendingMultiMeta = null;
+  if (clearAll) {
+    ++singlePreviewSeq;
+    pendingSingleMeta = null;
+  }
+  if (clearAll || (lastPreview && lastPreview._multi)) {
+    lastPreview = null;
+    const tokBox = document.getElementById('tokenBox');
+    const pvBox = document.getElementById('previewBox');
+    if (tokBox) tokBox.textContent = '';
+    if (pvBox) pvBox.innerHTML = '';
+    if (msg) document.getElementById('jobMsg').textContent = msg;
+  }
+  syncExecBtn();
+}
+function invalidateMultiIfStale() {
+  const activeMeta = (lastPreview && lastPreview._multi) || pendingMultiMeta;
+  if (activeMeta && !isMultiPreviewContextCurrent(activeMeta)) {
+    invalidateMultiPreview(false);
+  }
+}
+async function previewMerge() {
+  const file_ids = readSelectedMultiFileIds();
+  if (file_ids.length < 2) {
+    invalidateMultiPreview(false);
+    document.getElementById('jobMsg').textContent = 'Lỗi merge: hãy tích chọn ít nhất 2 file trong tab Tệp, Merge & Batch.';
+    return;
+  }
+  const incEl = document.getElementById('mergeSrcCol');
+  const include_source_col = !!(incEl && incEl.checked);
+  ++f6bPreviewSeq;
+  invalidateMultiPreview(true);
+  const reqSeq = multiPreviewSeq;
+  const meta = { seq: reqSeq, kind: 'merge', action: '', sig: readMultiPreviewSig('merge') };
+  pendingMultiMeta = meta;
+  try {
+    const res = await api('/api/jobs/merge/preview', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ file_ids, include_source_col, prompt: document.getElementById('promptBox').value })
+    });
+    if (pendingMultiMeta === meta) pendingMultiMeta = null;
+    if (!isMultiPreviewContextCurrent(meta)) return;
+    lastPreview = { ...res, _multi: meta };
+    document.getElementById('tokenBox').textContent = `Run #${res.run_id} (Merge) · Approval token: ${res.approval_token}`;
+    renderPreview(res);
+    syncExecBtn();
+    document.getElementById('jobMsg').textContent = `Sẵn sàng gộp ${res.stats.files} file (${res.stats.total_rows} dòng). Bấm "Thực thi theo token" để chạy.`;
+    await loadRuns();
+  } catch (e) {
+    if (pendingMultiMeta === meta) pendingMultiMeta = null;
+    if (!isMultiPreviewContextCurrent(meta)) return;
+    document.getElementById('jobMsg').textContent = 'Lỗi merge preview: ' + e.message;
+  }
+}
+async function previewBatch(action) {
+  const file_ids = readSelectedMultiFileIds();
+  if (file_ids.length < 2) {
+    invalidateMultiPreview(false);
+    document.getElementById('jobMsg').textContent = `Lỗi batch ${action}: hãy tích chọn ít nhất 2 file trong tab Tệp, Merge & Batch.`;
+    return;
+  }
+  const refVal = document.getElementById('refSelect').value;
+  let meta = null;
+  try {
+    const planText = document.getElementById('planJson').value.trim();
+    const plan = planText ? JSON.parse(planText) : { action };
+    if (!plan || typeof plan !== 'object' || Array.isArray(plan)) {
+      throw new Error('Kế hoạch JSON phải là object.');
+    }
+    ++f6bPreviewSeq;
+    invalidateMultiPreview(true);
+    const reqSeq = multiPreviewSeq;
+    meta = { seq: reqSeq, kind: 'batch', action, sig: readMultiPreviewSig('batch', action) };
+    pendingMultiMeta = meta;
+    const res = await api('/api/jobs/batch/preview', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        action, file_ids, ref_file_id: refVal ? Number(refVal) : null,
+        plan: { ...plan, action }, prompt: document.getElementById('promptBox').value,
+        sheet: document.getElementById('srcSheet').value || '',
+        header_row: Math.max(1, Number(document.getElementById('srcHeader').value) || 1),
+        ref_sheet: document.getElementById('refSheet').value || '',
+        ref_header_row: Math.max(1, Number(document.getElementById('refHeader').value) || 1),
+      })
+    });
+    if (pendingMultiMeta === meta) pendingMultiMeta = null;
+    if (!isMultiPreviewContextCurrent(meta)) return;
+    lastPreview = { ...res, _multi: meta };
+    document.getElementById('tokenBox').textContent = `Run #${res.run_id} (Batch ${action}) · Approval token: ${res.approval_token}`;
+    renderPreview(res);
+    syncExecBtn();
+    document.getElementById('jobMsg').textContent = `Sẵn sàng chạy batch ${action} cho ${res.stats.files} file. Bấm "Thực thi theo token" để chạy.`;
+    await Promise.all([loadRuns(), loadStats()]);
+  } catch (e) {
+    if (meta && pendingMultiMeta === meta) pendingMultiMeta = null;
+    if (meta && !isMultiPreviewContextCurrent(meta)) return;
+    if (!meta) invalidateMultiPreview(false);
+    document.getElementById('jobMsg').textContent = `Lỗi batch ${action}: ` + e.message;
+  }
+}
+function syncExecBtn() {
+  const btn = document.getElementById('execBtn');
+  if (!btn) return;
+  if (execBusy) {
+    btn.disabled = true;
+    btn.textContent = 'Đang thực thi...';
+    return;
+  }
+  if (!lastPreview) {
+    btn.disabled = true;
+    btn.textContent = 'Thực thi theo token';
+    return;
+  }
+  const cur = lastPreview ? loadedRuns.find(r => Number(r.id) === Number(lastPreview.run_id)) : null;
+  if (cur && cur.status === 'running') {
+    btn.disabled = true;
+    btn.textContent = `Run #${Number(cur.id)} đang chạy...`;
+  } else if (cur && cur.status === 'completed') {
+    btn.disabled = false;
+    btn.textContent = 'Xem lại kết quả (đã hoàn tất)';
+  } else if (cur && cur.status === 'failed') {
+    btn.disabled = false;
+    btn.textContent = 'Thử lại theo token';
+  } else {
+    btn.disabled = false;
+    btn.textContent = 'Thực thi theo token';
+  }
+}
+async function executeJob() {
+  if (!lastPreview) return alert('Hãy bấm Xem trước trước.');
+  if (execBusy) return;
+  if (lastPreview._f6b && !isF6bContextCurrent(lastPreview._f6b)) {
+    invalidateF6bPreview(true, 'Bản xem trước F6b không còn khớp phiên hoặc lựa chọn giữ dòng hiện tại. Hãy bấm "Xem trước loại trùng & Cấp token" lại.');
+    return;
+  }
+  if (lastPreview._multi && !isMultiPreviewContextCurrent(lastPreview._multi)) {
+    const lbl = lastPreview._multi.kind === 'merge' ? 'Merge' : `Batch ${lastPreview._multi.action}`;
+    invalidateMultiPreview(true, `Bản xem trước ${lbl} không còn khớp tệp/tham số đang chọn. Hãy bấm xem trước lại.`);
+    return;
+  }
+  if (lastPreview._single && !isSinglePreviewContextCurrent(lastPreview._single)) {
+    invalidateSinglePreview(true, 'Bản xem trước đơn tệp không còn khớp tệp nguồn hoặc kế hoạch đang chọn. Hãy bấm "Xem trước & Cấp token" lại.');
+    return;
+  }
+  const target = { run_id: lastPreview.run_id, approval_token: lastPreview.approval_token };
+  const cur = loadedRuns.find(r => Number(r.id) === Number(target.run_id));
+  if (cur && cur.status === 'running') {
+    document.getElementById('jobMsg').textContent = `Run #${Number(target.run_id)} đang chạy trên server. Vui lòng chờ tự động cập nhật.`;
+    syncExecBtn();
+    return;
+  }
+  execBusy = true;
+  syncExecBtn();
+  document.getElementById('jobMsg').textContent = `Đang thực thi Run #${Number(target.run_id)}...`;
+  try {
+    const res = await api('/api/jobs/execute', {
+      method:'POST', headers:{'Content-Type':'application/json'}, timeoutMs: 120000,
+      body: JSON.stringify({ run_id: target.run_id, approval_token: target.approval_token })
+    });
+    if (!lastPreview || Number(lastPreview.run_id) === Number(target.run_id)) {
+      const st = res.stats || {};
+      const batchNote = (typeof st.files_processed === 'number' && st.failed > 0)
+        ? ` (${Number(st.succeeded || 0)}/${Number(st.files_processed)} OK, ${Number(st.failed)} lỗi/quá hạn)`
+        : '';
+      document.getElementById('jobMsg').textContent = res.replayed
+        ? `Run #${Number(res.run_id)} đã hoàn tất trước đó (dùng lại kết quả): ${res.output_path}${batchNote}`
+        : `Hoàn tất Run #${Number(res.run_id)}: ${res.output_path}${batchNote}`;
+    }
+    await Promise.all([loadRuns(), loadStats()]);
+  } catch (e) {
+    if (!lastPreview || Number(lastPreview.run_id) === Number(target.run_id)) {
+      if (e && (e.code === 'TIMEOUT' || e.status === 409)) {
+        document.getElementById('jobMsg').textContent = `Run #${Number(target.run_id)}: ${e.message} Đang tự động theo dõi trạng thái...`;
+      } else {
+        document.getElementById('jobMsg').textContent = 'Lỗi thực thi: ' + e.message;
+      }
+    }
+    await Promise.all([loadRuns().catch(() => {}), loadStats().catch(() => {})]);
+    if (e && (e.code === 'TIMEOUT' || e.status === 409) && (!lastPreview || Number(lastPreview.run_id) === Number(target.run_id))) {
+      const after = loadedRuns.find(r => Number(r.id) === Number(target.run_id));
+      if (after && after.status === 'completed') {
+        document.getElementById('jobMsg').textContent = `Run #${Number(after.id)} đã hoàn tất trên server.`;
+      } else if (after && after.status === 'failed') {
+        document.getElementById('jobMsg').textContent = `Run #${Number(after.id)} thất bại: ${after.error || 'Có thể thử lại.'}`;
+      }
+    }
+  } finally {
+    execBusy = false;
+    syncExecBtn();
+  }
+}
+async function saveAsTemplate() {
+  const name = prompt('Tên template:'); if (!name) return;
+  try {
+    const plan = JSON.parse(document.getElementById('planJson').value);
+    await api('/api/templates', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, plan}) });
+    await loadTemplates();
+  } catch (e) { alert(e.message); }
+}
+function renderRunsTable() {
+  const box = document.getElementById('runsTableBox');
+  if (!box) return;
+  const actF = document.getElementById('runFilterAct') ? document.getElementById('runFilterAct').value : '';
+  const stF = document.getElementById('runFilterStatus') ? document.getElementById('runFilterStatus').value : '';
+  const q = String(document.getElementById('runSearch') ? document.getElementById('runSearch').value : '').trim().toLowerCase();
+  const filtered = loadedRuns.filter(r => {
+    if (actF && r.action !== actF) return false;
+    if (stF && r.status !== stF) return false;
+    if (q) {
+      const hay = `#${r.id} ${r.action || ''} ${r.prompt_masked || ''} ${r.error || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const hasRunning = loadedRuns.some(r => r.status === 'running');
+  const rows = filtered.map(r => {
+    const csvActs = ['verify','scan','dedupe','merge','dedupe_remove'];
+    const xlsxLink = (r.has_output && csvActs.includes(r.action)) ? ` · <a href="/api/runs/${Number(r.id)}/download?format=xlsx">XLSX</a>` : '';
+    const isBatch = String(r.action || '').startsWith('batch_');
+    const batchBadge = (isBatch && r.status === 'completed' && r.stats && typeof r.stats.files_processed === 'number')
+      ? ` (${Number(r.stats.succeeded || 0)}/${Number(r.stats.files_processed)} OK${Number(r.stats.failed || 0) > 0 ? `, ${Number(r.stats.failed)} lỗi` : ''})`
+      : '';
+    const statusLabel = r.status === 'running'
+      ? '<span style="color:#b45309;font-weight:600;">running (đang xử lý...)</span>'
+      : `${esc(r.status)}${esc(batchBadge)}`;
+    const dl = r.status === 'running'
+      ? '<span style="color:#64748b;">Đang chạy trên server (tự động cập nhật)...</span>'
+      : (r.has_output ? `<a href="/api/runs/${Number(r.id)}/download">Tải về</a>${xlsxLink} · <a href="/api/runs/${Number(r.id)}/report.pdf">PDF</a>` : esc(r.error || ''));
+    const detBtn = (r.status === 'completed' || r.status === 'failed')
+      ? ` <button class="sec" data-run-detail="${Number(r.id)}" style="padding:4px 8px;font-size:12px;" onclick="viewRunDetail(${Number(r.id)})">Chi tiết</button>`
+      : '';
+    const srcExt = String(r.source_ext || '').toLowerCase();
+    const retryBtn = (r.status === 'failed' || r.status === 'previewed')
+      ? (srcExt
+        ? ` <button class="sec" style="padding:4px 8px;font-size:12px;" onclick="retryRun(${Number(r.id)})">${r.status === 'failed' ? 'Thử lại' : 'Thực thi'}</button>`
+        : ` <button class="sec" disabled aria-label="Run #${Number(r.id)} thiếu tệp nguồn, không thể chạy lại" title="Tệp nguồn của phiên này đã bị xóa hoặc không còn tồn tại" style="padding:4px 8px;font-size:12px;opacity:.55;cursor:not-allowed;">Thiếu tệp nguồn</button>`)
+      : '';
+    const f6b = (r.action === 'dedupe' && r.status === 'completed')
+      ? (srcExt === '.csv'
+        ? ` <button class="sec" data-run-f6b="${Number(r.id)}" style="padding:4px 8px;font-size:12px;" onclick="openF6b(${Number(r.id)})">Loại trùng (F6b)</button>`
+        : (srcExt
+          ? ` <button class="sec" disabled title="Loại trùng (F6b) chỉ hỗ trợ file CSV" style="padding:4px 8px;font-size:12px;opacity:.55;cursor:not-allowed;">Loại trùng (F6b · chỉ CSV)</button>`
+          : ''))
+      : '';
+    const isFolderOut = r.action === 'split' || isBatch;
+    const promoteBtn = (r.status === 'completed' && r.has_output && !isFolderOut)
+      ? ` <button class="sec" data-run-promote="${Number(r.id)}" style="padding:4px 8px;font-size:12px;" onclick="promoteRunToFile(${Number(r.id)})">Dùng làm nguồn</button>`
+      : '';
+    const del = r.status !== 'running' ? ` <button class="danger" onclick="delRun(${Number(r.id)})">Xóa</button>` : '';
+    return `<tr data-run-row="${Number(r.id)}"><td>#${Number(r.id)}</td><td>${esc(r.action)}</td><td>${statusLabel}</td><td>${esc(r.prompt_masked)}</td><td>${dl}${detBtn}${retryBtn}${f6b}${promoteBtn}${del}</td></tr>`;
+  }).join('');
+  const info = `<div style="font-size:12px;color:#475569;margin-bottom:6px;">${hasRunning ? 'Có phiên đang chạy trên server — tự động cập nhật mỗi 2 giây.' : `Hiển thị ${filtered.length}/${loadedRuns.length} phiên (SQLite).`}</div>`;
+  box.innerHTML = `${info}<table><tr><th>ID</th><th>Thao tác</th><th>Trạng thái</th><th>Prompt (đã che PII)</th><th>Kết quả</th></tr>${rows}</table>`;
+}
+async function loadRuns() {
+  const res = await api('/api/runs');
+  loadedRuns = res.runs || [];
+  const hasRunning = loadedRuns.some(r => r.status === 'running');
+  renderRunsTable();
+  if (runsPollTimer) { clearTimeout(runsPollTimer); runsPollTimer = null; }
+  if (hasRunning) {
+    runsPollTimer = setTimeout(() => { loadRuns().catch(() => {}); }, 2000);
+  } else if (wasAnyRunning) {
+    loadStats();
+    if (lastPreview) {
+      const done = loadedRuns.find(r => Number(r.id) === Number(lastPreview.run_id));
+      if (done && done.status === 'completed') {
+        document.getElementById('jobMsg').textContent = `Run #${Number(done.id)} đã hoàn tất trên server.`;
+      } else if (done && done.status === 'failed') {
+        document.getElementById('jobMsg').textContent = `Run #${Number(done.id)} thất bại: ${done.error || 'Có thể thử lại.'}`;
+      }
+    }
+  }
+  wasAnyRunning = hasRunning;
+  syncExecBtn();
+}
+async function promoteRunToFile(id) {
+  try {
+    const res = await api(`/api/runs/${Number(id)}/promote-to-file`, { method: 'POST' });
+    await Promise.all([loadFiles(), loadStats()]);
+    const srcSel = document.getElementById('srcSelect');
+    if (srcSel) {
+      srcSel.value = String(res.id);
+      syncFileMeta();
+      const shEl = document.getElementById('srcSheet');
+      if (shEl && res.default_sheet && Array.from(shEl.options).some(o => o.value === res.default_sheet)) {
+        shEl.value = res.default_sheet;
+        await onSheetOrHeaderChange('src');
+      }
+    }
+    document.getElementById('jobMsg').textContent = `Đã đưa kết quả Run #${Number(id)} thành Tệp nguồn #${Number(res.id)} (${res.orig_name}).`;
+  } catch (e) {
+    document.getElementById('jobMsg').textContent = 'Lỗi dùng kết quả làm nguồn: ' + e.message;
+  }
+}
+function findMissingRunFiles(d) {
+  const missing = [];
+  const hasFile = fid => loadedFiles.some(f => Number(f.id) === Number(fid));
+  const act = String((d && (d.action || (d.plan && d.plan.action))) || '');
+  const isMulti = act === 'merge' || act.startsWith('batch_');
+  const fids = (isMulti && d && d.plan && Array.isArray(d.plan.file_ids)) ? d.plan.file_ids : [];
+  if (isMulti && fids.length) {
+    fids.forEach(fid => { if (!hasFile(fid)) missing.push(`#${Number(fid)}`); });
+    if (!missing.length && !String(d.source_ext || '').trim()) {
+      missing.push(d.source_file_id ? `#${Number(d.source_file_id)}` : 'tệp nguồn');
+    }
+  } else if (!d || !d.source_file_id || !hasFile(d.source_file_id) || !String(d.source_ext || '').trim()) {
+    missing.push(d && d.source_file_id ? `#${Number(d.source_file_id)}` : 'tệp nguồn');
+  }
+  if (d && d.ref_file_id && !hasFile(d.ref_file_id)) {
+    missing.push(`đối chiếu #${Number(d.ref_file_id)}`);
+  }
+  return missing;
+}
+async function retryRun(id) {
+  if (execBusy) return;
+  const msgEl = document.getElementById('jobMsg');
+  try {
+    const d = await api('/api/runs/' + Number(id));
+    if (!d.approval_token) {
+      msgEl.textContent = `Run #${Number(id)} hiện ở trạng thái ${d.status}; không thể chạy lại.`;
+      await loadRuns();
+      msgEl.focus();
+      return;
+    }
+    const missing = findMissingRunFiles(d);
+    if (missing.length) {
+      msgEl.textContent = `⚠ Cảnh báo: Run #${Number(id)} (${d.action}) không thể chạy vì tệp đã bị xóa (${missing.join(', ')}). Bản xem trước hợp lệ hiện tại vẫn được giữ nguyên.`;
+      await loadRuns();
+      msgEl.focus();
+      return;
+    }
+    ++f6bPreviewSeq;
+    ++multiPreviewSeq;
+    pendingMultiMeta = null;
+    ++singlePreviewSeq;
+    pendingSingleMeta = null;
+    lastPreview = { run_id: d.id, approval_token: d.approval_token };
+    document.getElementById('tokenBox').textContent = `Run #${Number(d.id)} (${d.action}) · Approval token: ${d.approval_token}`;
+    await executeJob();
+  } catch (e) {
+    msgEl.textContent = 'Lỗi thử lại phiên: ' + e.message;
+    await loadRuns().catch(() => {});
+    msgEl.focus();
+  }
+}
+async function viewRunDetail(id) {
+  const box = document.getElementById('f6bBox');
+  const panelSeq = ++f6bPanelSeq;
+  lastF6bReturnKey = { runId: Number(id), kind: 'detail' };
+  const hadF6b = !!(activeF6b || (lastPreview && lastPreview._f6b));
+  activeF6b = null;
+  if (hadF6b) invalidateF6bPreview(true);
+  try {
+    const d = await api('/api/runs/' + Number(id));
+    if (panelSeq !== f6bPanelSeq) return;
+    const act = d.action || (d.plan && d.plan.action) || '';
+    const canReuse = !!(d.plan && d.plan.action && !['merge','dedupe_remove'].includes(act) && !act.startsWith('batch_'));
+    const missingFiles = findMissingRunFiles(d);
+    const srcMissing = !d.source_file_id || !loadedFiles.some(f => Number(f.id) === Number(d.source_file_id)) || !String(d.source_ext || '').trim();
+    const curSrcId = Number(document.getElementById('srcSelect') ? document.getElementById('srcSelect').value : 0);
+    const srcFile = d.source_file_id ? loadedFiles.find(f => Number(f.id) === Number(d.source_file_id)) : null;
+    const srcInfo = missingFiles.length
+      ? `<div id="runSrcAlert" class="msg msg-warn" role="alert" tabindex="-1"><b>⚠ Cảnh báo tệp lịch sử:</b> Run #${Number(id)} tham chiếu tệp đã bị xóa (${esc(missingFiles.join(', '))}); chỉ vô hiệu Run #${Number(id)}, không ảnh hưởng job đang mở.</div>`
+      : (d.source_file_id
+        ? `<div class="msg" style="color:#475569;"><b>Tệp nguồn lịch sử:</b> #${Number(d.source_file_id)}${srcFile ? ' ' + esc(srcFile.orig_name) : ''}${curSrcId ? (curSrcId === Number(d.source_file_id) ? ' (khớp tệp đang chọn)' : ` (khác tệp đang chọn #${curSrcId})`) : ''}</div>`
+        : '');
+    const reuseBtn = canReuse
+      ? (srcMissing
+        ? `<button class="sec" disabled aria-describedby="${missingFiles.length ? 'runSrcAlert' : ''}" title="Tệp nguồn của phiên này đã bị xóa; không nạp đè lên tệp đang chọn" style="padding:5px 9px;font-size:12px;opacity:.55;cursor:not-allowed;">Nạp lại kế hoạch (tệp nguồn đã xóa)</button> `
+        : `<button class="sec" style="padding:5px 9px;font-size:12px;" onclick="reuseRunPlan(${Number(id)})">Nạp lại kế hoạch</button> `)
+      : '';
+    const statPills = Object.entries(d.stats || {})
+      .map(([k, v]) => `<span class="pill"><b>${esc(k)}</b>: ${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</span>`)
+      .join('');
+    const shaInfo = (d.report && d.report.output_sha256)
+      ? `<div class="msg"><b>SHA-256:</b> <code>${esc(d.report.output_sha256)}</code></div>` : '';
+    const pres = (d.report && d.report.preservation && typeof d.report.preservation === 'object')
+      ? `<div class="msg"><b>Bảo toàn sheet gốc:</b> ${d.report.preservation.unchanged ? 'Nguyên vẹn' : 'Có thay đổi'} (${Number(d.report.preservation.original_sheets || 0)} sheet)</div>` : '';
+    const errInfo = d.error ? `<div class="msg" style="color:#dc2626;"><b>Lỗi:</b> ${esc(d.error)}</div>` : '';
+    const items = (d.report && Array.isArray(d.report.results)) ? d.report.results : [];
+    const lines = items.map(it => `<tr><td>#${Number(it.index || 0)}</td><td>${esc(it.orig_name)}</td><td>${esc(it.status)}</td><td>${esc(it.error || it.output_file || '')}</td></tr>`).join('');
+    let outHtml = '';
+    if (Array.isArray(d.output_preview) && d.output_preview.length > 0) {
+      const outHdr = d.output_preview[0] || [];
+      const outBody = d.output_preview.slice(1);
+      outHtml = `<div style="margin-top:8px;"><div style="font-size:12px;font-weight:600;color:#334155;margin-bottom:4px;">Xem nhanh kết quả đã xuất (${outBody.length} dòng đầu):</div><div style="overflow:auto;max-height:260px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;"><table><tr>${outHdr.map(c => `<th>${esc(c)}</th>`).join('')}</tr>${outBody.map(rw => `<tr>${rw.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div></div>`;
+    }
+    box.classList.remove('hidden');
+    box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;"><b>Chi tiết Run #${Number(id)} (${esc(d.action)} · ${esc(d.status)})</b><div>${reuseBtn}<button class="danger" onclick="closeF6bBox(true, true)">Đóng</button></div></div>`
+      + srcInfo
+      + (statPills ? `<div class="stat-pills" style="margin-top:8px;">${statPills}</div>` : '')
+      + shaInfo + pres + errInfo + outHtml
+      + (lines ? `<table style="margin-top:8px;"><tr><th>#</th><th>File</th><th>Trạng thái</th><th>Kết quả / Lỗi</th></tr>${lines}</table>` : '');
+    const alertEl = box.querySelector('[role="alert"]');
+    (alertEl || box).focus();
+  } catch (e) {
+    if (panelSeq !== f6bPanelSeq) return;
+    document.getElementById('jobMsg').textContent = 'Lỗi xem chi tiết: ' + e.message;
+  }
+}
+async function reuseRunPlan(id) {
+  const msgEl = document.getElementById('jobMsg');
+  try {
+    const d = await api('/api/runs/' + Number(id));
+    if (!d.plan) return;
+    const srcMissing = !d.source_file_id || !loadedFiles.some(f => Number(f.id) === Number(d.source_file_id)) || !String(d.source_ext || '').trim();
+    if (srcMissing) {
+      msgEl.textContent = `⚠ Cảnh báo: Run #${Number(id)} không thể nạp lại kế hoạch vì tệp nguồn ${d.source_file_id ? '#' + Number(d.source_file_id) : ''} đã bị xóa; giữ nguyên kế hoạch và bản xem trước hiện tại.`;
+      msgEl.focus();
+      return;
+    }
+    const curSrcId = Number(document.getElementById('srcSelect') ? document.getElementById('srcSelect').value : 0);
+    document.getElementById('planJson').value = JSON.stringify(d.plan, null, 2);
+    syncBuilderFromPlan(d.plan);
+    invalidateMultiIfStale();
+    invalidateSingleIfStale();
+    invalidatePropose();
+    const notes = [];
+    if (curSrcId && curSrcId !== Number(d.source_file_id)) {
+      notes.push(`kế hoạch gốc của file #${Number(d.source_file_id)}, đang áp dụng lên file đang chọn #${curSrcId}`);
+    }
+    if (d.ref_file_id && !loadedFiles.some(f => Number(f.id) === Number(d.ref_file_id))) {
+      notes.push(`⚠ tệp đối chiếu gốc #${Number(d.ref_file_id)} đã bị xóa`);
+    }
+    msgEl.textContent = `Đã nạp lại kế hoạch từ Run #${Number(id)} (${d.action})${notes.length ? ' — ' + notes.join('; ') : ''}.`;
+    msgEl.focus();
+  } catch (e) {
+    msgEl.textContent = 'Lỗi nạp lại kế hoạch: ' + e.message;
+    msgEl.focus();
+  }
+}
+async function delRun(id) {
+  const tbl = document.getElementById('runsTableBox');
+  const box = document.getElementById('f6bBox');
+  const wasInRuns = !!((tbl && tbl.contains(document.activeElement)) || (box && box.contains(document.activeElement)));
+  const viewingDeleted = (activeF6b && Number(activeF6b.run_id) === Number(id))
+    || (lastF6bReturnKey && Number(lastF6bReturnKey.runId) === Number(id));
+  try {
+    await api('/api/runs/' + Number(id), { method: 'DELETE' });
+    if (viewingDeleted) closeF6bBox();
+    if (lastPreview && Number(lastPreview.run_id) === Number(id)) invalidateF6bPreview(true);
+    await Promise.all([loadRuns(), loadStats()]);
+    if (wasInRuns) focusRunsFallback(null);
+  } catch (e) { document.getElementById('jobMsg').textContent = 'Lỗi xóa phiên: ' + e.message; }
+}
+function readF6bKeep(ctx = activeF6b) {
+  const keep = {};
+  if (!ctx || !Array.isArray(ctx.groups)) return keep;
+  ctx.groups.forEach((g, gi) => {
+    const sel = document.querySelector(`#f6bBox input[name="f6b_g_${gi}"]:checked`);
+    if (sel && sel.value) keep[g.group] = { rows: (g.rows || []).map(Number), keep: Number(sel.value) };
+  });
+  return keep;
+}
+function serializeF6bKeep(keep) {
+  return JSON.stringify(Object.keys(keep || {}).sort().map(gid => [gid, keep[gid].rows, keep[gid].keep]));
+}
+function isF6bContextCurrent(meta) {
+  const box = document.getElementById('f6bBox');
+  if (!meta || !box || box.classList.contains('hidden') || !activeF6b || activeF6b.source_ext !== '.csv') return false;
+  return meta.panelSeq === f6bPanelSeq
+    && meta.previewSeq === f6bPreviewSeq
+    && Number(activeF6b.run_id) === Number(meta.run_id)
+    && Number(activeF6b.source_file_id) === Number(meta.source_file_id)
+    && serializeF6bKeep(readF6bKeep(activeF6b)) === meta.keepSig;
+}
+function invalidateF6bPreview(clearAll = false, msg = '') {
+  ++f6bPreviewSeq;
+  if (clearAll) {
+    ++multiPreviewSeq;
+    pendingMultiMeta = null;
+    ++singlePreviewSeq;
+    pendingSingleMeta = null;
+  }
+  if (clearAll || (lastPreview && lastPreview._f6b)) {
+    lastPreview = null;
+    const tokBox = document.getElementById('tokenBox');
+    const pvBox = document.getElementById('previewBox');
+    if (tokBox) tokBox.textContent = '';
+    if (pvBox) pvBox.innerHTML = '';
+    if (msg) document.getElementById('jobMsg').textContent = msg;
+  }
+  syncExecBtn();
+}
+function findActiveRunsFilterControl() {
+  const bar = document.getElementById('runsFilterBar');
+  if (!bar || bar.classList.contains('hidden')) return null;
+  const qEl = document.getElementById('runSearch');
+  if (qEl && !qEl.disabled && String(qEl.value || '').trim()) return qEl;
+  const stEl = document.getElementById('runFilterStatus');
+  if (stEl && !stEl.disabled && stEl.value) return stEl;
+  const actEl = document.getElementById('runFilterAct');
+  if (actEl && !actEl.disabled && actEl.value) return actEl;
+  return null;
+}
+function focusRunsFallback(ret) {
+  const tbl = document.getElementById('runsTableBox');
+  const rid = ret ? Number(ret.runId) : 0;
+  const target = (tbl && rid && (
+      (ret.kind && tbl.querySelector(`button[data-run-${ret.kind}="${rid}"]:not([disabled])`))
+      || tbl.querySelector(`button[data-run-detail="${rid}"]:not([disabled])`)
+      || tbl.querySelector(`tr[data-run-row="${rid}"] button:not([disabled]), tr[data-run-row="${rid}"] a[href]`)
+    ))
+    || (tbl && tbl.querySelector('button[data-run-detail]:not([disabled]), button:not([disabled]), a[href]'))
+    || findActiveRunsFilterControl()
+    || document.querySelector('.tabs button.active, .tabs button:not([disabled])')
+    || document.getElementById('jobMsg');
+  if (target) target.focus();
+}
+function closeF6bBox(clearPreview = true, fromCloseBtn = false) {
+  ++f6bPanelSeq;
+  const hadF6b = !!(activeF6b || (lastPreview && lastPreview._f6b));
+  activeF6b = null;
+  if (clearPreview) invalidateF6bPreview(hadF6b);
+  const box = document.getElementById('f6bBox');
+  const wasInside = !!(box && document.activeElement && box.contains(document.activeElement));
+  const ret = lastF6bReturnKey;
+  lastF6bReturnKey = null;
+  if (box) {
+    box.innerHTML = '';
+    box.classList.add('hidden');
+  }
+  if (fromCloseBtn || (wasInside && ret)) {
+    focusRunsFallback(ret);
+  }
+}
+function onF6bKeepChange() {
+  invalidateF6bPreview(false);
+}
+async function openF6b(runId) {
+  const box = document.getElementById('f6bBox');
+  const panelSeq = ++f6bPanelSeq;
+  lastF6bReturnKey = { runId: Number(runId), kind: 'f6b' };
+  activeF6b = null;
+  invalidateF6bPreview(true);
+  box.classList.remove('hidden');
+  box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;"><span>Đang nạp chi tiết F6b cho Run #${Number(runId)}...</span><button class="danger" onclick="closeF6bBox(true, true)">Đóng</button></div>`;
+  try {
+    const d = await api('/api/runs/' + Number(runId));
+    if (panelSeq !== f6bPanelSeq) return;
+    const srcExt = String(d.source_ext || '').toLowerCase();
+    if (srcExt !== '.csv') {
+      activeF6b = null;
+      const reason = srcExt
+        ? `Run #${Number(runId)} dùng tệp ${srcExt}; loại trùng (F6b) chỉ hỗ trợ file CSV.`
+        : `Run #${Number(runId)} thiếu thông tin định dạng tệp nguồn; không thể mở loại trùng (F6b).`;
+      box.classList.remove('hidden');
+      box.innerHTML = `<div class="row msg-warn" role="alert" tabindex="-1" style="justify-content:space-between;align-items:center;"><span>⚠ ${esc(reason)}</span><button class="danger" onclick="closeF6bBox(true, true)">Đóng</button></div>`;
+      document.getElementById('jobMsg').textContent = reason;
+      const al = box.querySelector('[role="alert"]');
+      (al || box).focus();
+      return;
+    }
+    const groups = (d.report && Array.isArray(d.report.groups)) ? d.report.groups : [];
+    if (!groups.length) {
+      activeF6b = null;
+      box.classList.remove('hidden');
+      box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;"><span>Run #${Number(runId)} không có nhóm nghi trùng nào để loại bỏ.</span><button class="danger" onclick="closeF6bBox(true, true)">Đóng</button></div>`;
+      box.focus();
+      return;
+    }
+    activeF6b = { run_id: d.id, source_file_id: d.source_file_id, source_ext: srcExt, plan: d.plan || {}, groups };
+    const items = groups.map((g, gi) => {
+      const previews = (g.row_previews && typeof g.row_previews === 'object') ? g.row_previews : {};
+      const radios = (g.rows || []).map((rn, ri) => {
+        const sn = previews[String(rn)] ? ` — <span style="color:#334155;">${esc(previews[String(rn)])}</span>` : '';
+        return `<label style="display:block;margin:3px 0 3px 12px;font-weight:400;"><input type="radio" name="f6b_g_${gi}" value="${Number(rn)}" ${ri === 0 ? 'checked' : ''} onchange="onF6bKeepChange()" style="width:auto;" /> Giữ dòng ${Number(rn)}${sn}</label>`;
+      }).join('');
+      const skip = `<label style="display:block;margin:3px 0 3px 12px;font-weight:400;color:#64748b;"><input type="radio" name="f6b_g_${gi}" value="" onchange="onF6bKeepChange()" style="width:auto;" /> Bỏ qua</label>`;
+      return `<div style="padding:6px 0;border-bottom:1px solid #e2e8f0;"><b>${esc(g.group)}</b> (${esc(g.type)}, min=${esc(g.min_pair_score)}${g.conflict ? ', có xung đột' : ''})${radios}${skip}</div>`;
+    }).join('');
+    box.classList.remove('hidden');
+    box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;"><b>Loại bỏ trùng có kiểm soát (F6b) từ Run #${Number(runId)}</b><div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="sec" style="padding:5px 9px;font-size:12px;" onclick="f6bSelectAll(true)">Giữ dòng đầu tất cả</button><button class="sec" style="padding:5px 9px;font-size:12px;" onclick="f6bSelectAll(false)">Bỏ qua tất cả</button><button onclick="previewDedupeRemove()">Xem trước loại trùng &amp; Cấp token</button><button class="danger" onclick="closeF6bBox(true, true)">Đóng</button></div></div><div style="margin-top:8px;">${items}</div>`;
+    box.focus();
+  } catch (e) {
+    if (panelSeq !== f6bPanelSeq) return;
+    document.getElementById('jobMsg').textContent = 'Lỗi nạp chi tiết F6b: ' + e.message;
+  }
+}
+function f6bSelectAll(keepFirst) {
+  if (!activeF6b) return;
+  activeF6b.groups.forEach((g, gi) => {
+    const radios = document.querySelectorAll(`#f6bBox input[name="f6b_g_${gi}"]`);
+    if (!radios.length) return;
+    const target = keepFirst ? radios[0] : radios[radios.length - 1];
+    if (target) target.checked = true;
+  });
+  onF6bKeepChange();
+}
+async function previewDedupeRemove() {
+  if (!activeF6b) return;
+  if (activeF6b.source_ext !== '.csv') {
+    document.getElementById('jobMsg').textContent = activeF6b.source_ext
+      ? 'Loại trùng (F6b) chỉ hỗ trợ file CSV.'
+      : 'Thiếu thông tin tệp nguồn CSV; không thể xem trước F6b.';
+    return;
+  }
+  const snap = activeF6b;
+  const panelSeq = f6bPanelSeq;
+  invalidateF6bPreview(true);
+  const reqSeq = f6bPreviewSeq;
+  const keep = readF6bKeep(snap);
+  const meta = {
+    panelSeq,
+    previewSeq: reqSeq,
+    run_id: snap.run_id,
+    source_file_id: snap.source_file_id,
+    source_ext: snap.source_ext,
+    keepSig: serializeF6bKeep(keep),
+  };
+  try {
+    const p = snap.plan || {};
+    const res = await api('/api/jobs/dedupe-remove/preview', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        source_file_id: snap.source_file_id,
+        key: p.key || '', selected_columns: p.selected_columns ?? '',
+        threshold: p.threshold ?? 0.85, fold_diacritics: p.fold_diacritics ?? true,
+        keep, prompt: document.getElementById('promptBox').value,
+      })
+    });
+    if (!isF6bContextCurrent(meta)) return;
+    lastPreview = { ...res, _f6b: meta };
+    document.getElementById('tokenBox').textContent = `Run #${res.run_id} (F6b) · Approval token: ${res.approval_token}`;
+    renderPreview(res);
+    document.getElementById('jobMsg').textContent = `Sẵn sàng loại ${res.stats.rows_to_remove} dòng trùng (giữ ${res.stats.rows_to_remain} dòng). Bấm "Thực thi theo token" để chạy.`;
+    syncExecBtn();
+    await Promise.all([loadRuns(), loadStats()]);
+  } catch (e) {
+    if (!isF6bContextCurrent(meta)) return;
+    document.getElementById('jobMsg').textContent = 'Lỗi F6b preview: ' + e.message;
+  }
+}
+async function changePassword() {
+  try {
+    const r = await api('/api/auth/change-password', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ current_password: document.getElementById('curPass').value, new_password: document.getElementById('newPass').value })
+    });
+    document.getElementById('curPass').value = ''; document.getElementById('newPass').value = '';
+    document.getElementById('acctMsg').textContent = `Đã đổi mật khẩu (đã thu hồi ${Number(r.revoked_other_sessions)} phiên đăng nhập khác).`;
+  } catch (e) { document.getElementById('acctMsg').textContent = 'Lỗi: ' + e.message; }
+}
+function applyTpl(idx) {
+  const t = loadedTemplates[idx];
+  if (t) {
+    document.getElementById('planJson').value = JSON.stringify(t.plan, null, 2);
+    syncBuilderFromPlan(t.plan);
+    invalidateMultiIfStale();
+    invalidateSingleIfStale();
+    invalidatePropose();
+  }
+}
+async function loadTemplates() {
+  const res = await api('/api/templates');
+  loadedTemplates = res.templates;
+  const rows = res.templates.map((t, i) => `<tr><td>${esc(t.name)}</td><td>${esc(t.plan.action)}</td><td><button class="sec" onclick="applyTpl(${i})">Nạp</button> <button class="danger" onclick="delTpl(${Number(t.id)})">Xóa</button></td></tr>`).join('');
+  const bar = `<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;"><div id="tplMsg" style="font-size:13px;color:#475569;">Tổng ${res.templates.length} template trong SQLite.</div><div style="display:flex;gap:6px;"><button type="button" class="sec" style="padding:6px 10px;font-size:12px;" onclick="exportTemplates()">Xuất JSON</button><label style="background:#334155;color:#fff;border-radius:6px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;margin:0;">Nhập JSON<input id="tplImportInput" type="file" accept=".json" onchange="importTemplatesFile(this)" style="display:none;" /></label></div></div>`;
+  document.getElementById('tab-templates').innerHTML = `${bar}<table><tr><th>Tên</th><th>Thao tác</th><th>Hành động</th></tr>${rows}</table>`;
+}
+async function exportTemplates() {
+  try {
+    const data = await api('/api/templates/export');
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'excel_local_templates.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+    const m = document.getElementById('tplMsg');
+    if (m) m.textContent = `Đã xuất ${(data.templates || []).length} template.`;
+  } catch (e) { const m = document.getElementById('tplMsg'); if (m) m.textContent = 'Lỗi xuất JSON: ' + e.message; }
+}
+async function importTemplatesFile(input) {
+  const f = input && input.files && input.files[0];
+  if (!f) return;
+  try {
+    const parsed = JSON.parse(await f.text());
+    const templates = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.templates) ? parsed.templates : null);
+    if (!templates) throw new Error('Tệp JSON phải có trường templates.');
+    const r = await api('/api/templates/import', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ templates }),
+    });
+    await Promise.all([loadTemplates(), loadStats()]);
+    const m = document.getElementById('tplMsg');
+    if (m) m.textContent = `Đã nhập ${Number(r.imported)} template.`;
+  } catch (e) {
+    const m = document.getElementById('tplMsg');
+    if (m) m.textContent = 'Lỗi nhập JSON: ' + e.message;
+  } finally {
+    if (input) input.value = '';
+  }
+}
+async function delTpl(id) { await api('/api/templates/' + id, {method:'DELETE'}); loadTemplates(); }
+async function loadFeedback() {
+  const res = await api('/api/feedback');
+  const rows = res.records.map(r => `<tr><td>#${Number(r.id)}</td><td>${esc(r.kind)}</td><td>${esc(r.prompt_masked)}</td><td>${esc(r.predicted_action)} -&gt; ${esc(r.corrected_action)}</td><td><button class="danger" onclick="delFb(${Number(r.id)})">Xóa</button></td></tr>`).join('');
+  document.getElementById('tab-feedback').innerHTML = `<table><tr><th>ID</th><th>Loại</th><th>Prompt (đã che PII)</th><th>Nhãn</th><th></th></tr>${rows}</table>`;
+}
+async function delFb(id) { await api('/api/feedback/' + id, {method:'DELETE'}); loadFeedback(); }
+async function loadAdminUsers() {
+  try {
+    const res = await api('/api/admin/users');
+    const rows = (res.users || []).map(u => {
+      const canDel = !currentUser || Number(u.id) !== Number(currentUser.id);
+      const btn = canDel ? `<button class="danger" onclick="delUser(${Number(u.id)})">Xóa</button>` : '<span style="color:#64748b;">(Bạn)</span>';
+      return `<tr><td>#${Number(u.id)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${Number(u.files_count)}</td><td>${Number(u.runs_count)}</td><td>${btn}</td></tr>`;
+    }).join('');
+    document.getElementById('adminUsers').innerHTML = `<table><tr><th>ID</th><th>Tên đăng nhập</th><th>Quyền</th><th>Tệp</th><th>Phiên</th><th></th></tr>${rows}</table>`;
+  } catch (_) {}
+}
+async function delUser(id) {
+  try {
+    await api('/api/admin/users/' + Number(id), { method: 'DELETE' });
+    document.getElementById('adminMsg').textContent = `Đã xóa người dùng #${Number(id)}.`;
+    await loadAdminUsers();
+  } catch (e) { document.getElementById('adminMsg').textContent = 'Lỗi xóa user: ' + e.message; }
+}
+async function createUser() {
+  try {
+    await api('/api/auth/register', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ username: document.getElementById('newU').value, password: document.getElementById('newP').value, role: document.getElementById('newR').value }) });
+    document.getElementById('adminMsg').textContent = 'Đã tạo tài khoản thành công.';
+    await loadAdminUsers();
+  } catch (e) { document.getElementById('adminMsg').textContent = 'Lỗi: ' + e.message; }
+}
+function _renderAiSettingsUi(s) {
+  if (!s) return;
+  const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+  const setC = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+  setV('admAiProvider', s.provider || 'ollama');
+  setC('admVnDot', s.vn_dot_thousands);
+  setC('admAutoFallback', s.auto_fallback);
+  setV('admOpenaiModel', s.openai_model);
+  setV('admOpenaiBaseUrl', s.openai_base_url);
+  const ck = s.configured_keys || {};
+  [['gemini','admBadgeGemini','admKeyGemini'],['groq','admBadgeGroq','admKeyGroq'],['openai','admBadgeOpenai','admKeyOpenai'],['openrouter','admBadgeOpenrouter','admKeyOpenrouter']].forEach(([k, bId, iId]) => {
+    const b = document.getElementById(bId);
+    if (b) b.textContent = ck[k] ? 'Đã cấu hình' : 'Chưa có';
+    const inp = document.getElementById(iId);
+    if (inp) inp.value = '';
+  });
+  const info = document.getElementById('admAiInfo');
+  if (info) info.textContent = `Ollama: ${s.ollama_url || ''} · DPAPI: ${s.dpapi_supported ? 'Sẵn sàng' : 'Không hỗ trợ lưu khóa'}`;
+}
+async function loadAdminAiSettings() {
+  try {
+    const s = await api('/api/admin/ai-settings');
+    _renderAiSettingsUi(s);
+  } catch (_) {}
+}
+async function saveAdminAiSettings() {
+  const msgEl = document.getElementById('admAiMsg');
+  try {
+    const pkeys = {};
+    [['gemini','admKeyGemini'],['groq','admKeyGroq'],['openai','admKeyOpenai'],['openrouter','admKeyOpenrouter']].forEach(([k, id]) => {
+      const val = (document.getElementById(id) ? document.getElementById(id).value : '').trim();
+      if (val) pkeys[k] = val;
+    });
+    const body = {
+      provider: document.getElementById('admAiProvider').value,
+      vn_dot_thousands: !!document.getElementById('admVnDot').checked,
+      auto_fallback: !!document.getElementById('admAutoFallback').checked,
+      openai_model: document.getElementById('admOpenaiModel').value,
+      openai_base_url: document.getElementById('admOpenaiBaseUrl').value,
+    };
+    if (Object.keys(pkeys).length) body.provider_keys = pkeys;
+    const saved = await api('/api/admin/ai-settings', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    _renderAiSettingsUi(saved);
+    if (msgEl) msgEl.textContent = 'Đã lưu cấu hình AI an toàn.';
+  } catch (e) { if (msgEl) msgEl.textContent = 'Lỗi lưu AI settings: ' + e.message; }
+}
+async function clearAdminAiKey(providerName) {
+  const msgEl = document.getElementById('admAiMsg');
+  try {
+    const saved = await api('/api/admin/ai-settings', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ provider_keys: { [providerName]: '' } })
+    });
+    _renderAiSettingsUi(saved);
+    if (msgEl) msgEl.textContent = `Đã xóa khóa ${providerName}.`;
+  } catch (e) { if (msgEl) msgEl.textContent = 'Lỗi xóa khóa: ' + e.message; }
+}
+function showTab(name, btn) {
+  if (name !== 'runs') closeF6bBox();
+  ['runs','files','templates','feedback','account','admin'].forEach(t => document.getElementById('tab-' + t).classList.add('hidden'));
+  document.getElementById('tab-' + name).classList.remove('hidden');
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+window.addEventListener('beforeunload', e => {
+  if (execBusy || wasAnyRunning) { e.preventDefault(); e.returnValue = ''; }
+});
+boot();
+</script>
+</body>
+</html>

@@ -114,16 +114,17 @@ def scan_history():
 
 
 def main():
+    working_tree_only = '--working-tree' in sys.argv[1:]
     allowed = load_allowlist()
     paths = tracked_files()
     scanned, work_findings = scan_working_tree(paths)
-    history_findings = scan_history()
+    history_findings = [] if working_tree_only else scan_history()
     work_allowed = [f for f in work_findings if (f['file'], f['pattern'], f['sample']) in allowed]
     history_allowed = [f for f in history_findings if (f['file'], f['pattern'], f['sample']) in allowed]
     work_findings = [f for f in work_findings if (f['file'], f['pattern'], f['sample']) not in allowed]
     history_findings = [f for f in history_findings if (f['file'], f['pattern'], f['sample']) not in allowed]
     report = {
-        'mode': 'tracked files + git log -p --all; no network',
+        'mode': 'tracked working tree only; no network' if working_tree_only else 'tracked files + git log -p --all; no network',
         'tracked_files': len(paths),
         'text_files_scanned': scanned,
         'working_tree_findings': work_findings,
@@ -132,11 +133,13 @@ def main():
                                            'source': ALLOWLIST.name},
         'note': 'Chỉ bắt mẫu bí mật phổ biến; không phải chứng nhận không còn bí mật nào.',
     }
-    OUTPUT.parent.mkdir(exist_ok=True)
-    OUTPUT.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+    if not working_tree_only:
+        OUTPUT.parent.mkdir(exist_ok=True)
+        OUTPUT.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps({key: value for key, value in report.items() if not key.endswith('findings')}, ensure_ascii=False, indent=2))
     print('working tree findings (not allowlisted):', len(work_findings))
-    print('history findings (not allowlisted):', len(history_findings))
+    if not working_tree_only:
+        print('history findings (not allowlisted):', len(history_findings))
     for finding in work_findings + history_findings:
         print(' -', finding)
     if work_findings or history_findings:

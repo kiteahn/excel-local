@@ -80,11 +80,31 @@ CASES = [
      ("summary", "Lớp", "Điểm TB", "", "")),
     ("Lương trung bình mỗi phòng ban", ["Mã NV", "Họ tên", "Phòng ban", "Lương cơ bản"], (),
      ("summary", "Phòng ban", "Lương cơ bản", "", "")),
+    # Real-data regression pins: filter prompts naming column "Số lượng" (C23, C47)
+    # must stay filters while count-by-"Số lượng" prompts stay summary.
+    ("Lọc các mặt hàng có Số lượng >= 30", ["Mã hàng", "Tên hàng", "Nhóm hàng", "Số lượng"], (),
+     ("filter", "Số lượng", ">= 30", "", None)),
+    ("Lọc các đơn hàng có Số lượng > 5", ["Mã đơn", "Khách hàng", "Mã hàng", "Số lượng"], (),
+     ("filter", "Số lượng", "> 5", "", None)),
+    ("Thống kê số lượng theo nhóm", ["Nhóm", "Loại"], (),
+     ("summary", "Nhóm", "", "", "")),
+    ("Số lượng từng loại sản phẩm", ["Loại", "Tên sản phẩm"], (),
+     ("summary", "Loại", "", "", "")),
+    # A2 NFD-vs-NFC regression: NFD headers from macOS CSVs must match NFC prompts/queries without colliding on unaccented twins.
+    ("Làm sạch cột Mã", ["Ma", "Ma\u0303"], (),
+     ("clean", "Ma\u0303", "", "", "")),
+    ("Lọc Ma\u0303 >= 5", ["Ma", "Ma\u0303"], (),
+     ("filter", "Ma\u0303", ">= 5", "", None)),
+    ("Làm sạch cột Họ tên", ["Ho\u0323 te\u0302n", "Lơ\u0301p"], (),
+     ("clean", "Ho\u0323 te\u0302n", "", "", "")),
 ]
 
 def run():
     for prompt, src, ref, expected in CASES:
-        result = ai_client.infer_smart_plan(prompt, list(src), list(ref))
+        # INTEL boundary: this golden set pins the deterministic
+        # pass-1 engine (the layer Rust implements). The NN recovery
+        # layer above it is scored by qa/intel_report.py instead.
+        result = ai_client.infer_smart_plan_pass1(prompt, list(src), list(ref))
         if expected is None:
             assert result is None, f'{prompt!r}: expected None, got {result}'
             continue

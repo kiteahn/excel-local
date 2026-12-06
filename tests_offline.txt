@@ -1,0 +1,53 @@
+# Single manifest of offline stdlib test suites shared by run_all_tests.ps1 and .github/workflows/tests.yml.
+# Tests requiring native Excel COM (test_headers.py, test_single_file_filter.py,
+# test_diverse_scenarios_e2e.py, test_batch_processing.py, test_real_excel_v16.py)
+# belong in run_all_tests.ps1 group 3-excel, never here.
+test_app.py
+test_all_edge_cases.py
+test_upgrades.py
+test_cli.py
+test_usecases.py
+test_usecases2.py
+test_fuzz_light.py
+test_fuzz_headers.py
+test_fuzz_xlsx.py
+test_infer_golden.py
+test_sanitize_plan.py
+test_model_fallback.py
+test_response_parsing.py
+test_scan.py
+test_summary_ext.py
+test_lookup_multi.py
+test_split.py
+test_templates.py
+test_cto_m1_edges.py
+test_preview_consistency.py
+test_merge.py
+test_dedupe.py
+test_nn_router.py
+test_weird_prompts.py
+test_knn_router.py
+test_feedback_log.py
+test_dedupe_remove.py
+test_rf_router.py
+test_policy_defaults.py
+test_safety_limits.py
+test_prepare_sheets_golden.py
+test_batch_summary.py
+test_privacy_guard_cases.py
+test_cloud_preview.py
+test_cleanroom_config.py
+test_helper_contracts.py
+test_batch_verify.py
+test_rust_engine.py
+test_plan_engine.py
+test_csv_delimiter.py
+test_dialect_propagation.py
+test_sidecar_recovery.py
+test_token_recheck.py
+test_verify_cache.py
+test_usage_stats.py
+test_avg_summary.py
+test_verify_reconcile.py
+test_sort_topn_filter.py
+test_local_ai_v3.py

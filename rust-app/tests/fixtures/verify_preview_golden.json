@@ -1,0 +1,194 @@
+{
+  "source": {
+    "path": "source.csv",
+    "sheet": "Data",
+    "hash": "source-hash",
+    "header_row": 1,
+    "column_offset": 0,
+    "headers": [
+      "Mã SV",
+      "Họ tên",
+      "Điểm"
+    ],
+    "data": [
+      [
+        "SV01",
+        "Nguyễn Văn An",
+        8
+      ],
+      [
+        "SV02",
+        "Trần Thị Bình",
+        9
+      ],
+      [
+        "SV03",
+        "Lê Văn Cường",
+        7
+      ]
+    ],
+    "metadata": {
+      "sheets": {
+        "Data": {
+          "formats": {}
+        }
+      }
+    }
+  },
+  "reference": {
+    "path": "reference.csv",
+    "sheet": "Danh mục",
+    "hash": "reference-hash",
+    "header_row": 1,
+    "column_offset": 0,
+    "headers": [
+      "Mã SV",
+      "Họ tên",
+      "Điểm"
+    ],
+    "data": [
+      [
+        "SV01",
+        "nguyễn văn an",
+        8.0
+      ],
+      [
+        "SV02",
+        "Trần Thị Bình",
+        9.5
+      ],
+      [
+        "SV04",
+        "Phạm Thị Dung",
+        6
+      ]
+    ],
+    "metadata": {
+      "sheets": {
+        "Danh mục": {
+          "formats": {}
+        }
+      }
+    }
+  },
+  "plan": {
+    "action": "verify",
+    "key": "Mã SV",
+    "value": "",
+    "ref_key": "Mã SV",
+    "ref_value": "",
+    "selected_columns": "Họ tên, Điểm",
+    "message": "Kiểm chứng theo mã."
+  },
+  "preview": {
+    "plan": {
+      "action": "verify",
+      "key": "Mã SV",
+      "value": "",
+      "ref_key": "Mã SV",
+      "ref_value": "",
+      "selected_columns": "Họ tên, Điểm",
+      "message": "Kiểm chứng theo mã."
+    },
+    "source": {
+      "path": "source.csv",
+      "sheet": "Data",
+      "hash": "source-hash",
+      "header_row": 1,
+      "column_offset": 0
+    },
+    "reference": {
+      "path": "reference.csv",
+      "sheet": "Danh mục",
+      "hash": "reference-hash",
+      "header_row": 1,
+      "column_offset": 0
+    },
+    "export_pdf": false,
+    "stats": {
+      "action": "verify",
+      "source_rows": 3,
+      "reference_rows": 3,
+      "compared_columns": 2,
+      "matched_rows": 1,
+      "mismatch_rows": 1,
+      "missing_rows": 1,
+      "duplicate_ref_rows": 0,
+      "blank_key_rows": 0,
+      "extra_ref_rows": 1,
+      "reference_duplicate_keys": 0,
+      "cells_compared": 4,
+      "cells_mismatch": 1
+    },
+    "columns": [
+      "Dòng",
+      "Khóa",
+      "Cột",
+      "Giá trị file gốc",
+      "Giá trị file đối chiếu",
+      "Kết quả"
+    ],
+    "sample_rows": [
+      [
+        3,
+        "SV02",
+        "Điểm",
+        "9",
+        "9.5",
+        "Lệch"
+      ],
+      [
+        4,
+        "SV03",
+        "",
+        "",
+        "",
+        "Không có trong file đối chiếu"
+      ]
+    ],
+    "formula_checks": 0,
+    "output_directory": "output",
+    "scope": "Chỉ đọc hai file, không sửa file gốc hay file đối chiếu; khi chấp nhận sẽ xuất báo cáo CSV vào thư mục kết quả.",
+    "status": "Chưa thực hiện; kết quả dự kiến tính hoàn toàn bằng Python (không ghi qua Excel).",
+    "snapshot_digest": "10b107796bb42dedd0c9ee7bde9357cce20d5efcad00cb5af3fc6ac15df896a8",
+    "approval_token": "c23dad907f7cd79785185e84a40a8cce736a363f9629a5242ed70298294063ba"
+  },
+  "checked": {
+    "summary": {
+      "action": "verify",
+      "source_rows": 3,
+      "reference_rows": 3,
+      "compared_columns": 2,
+      "matched_rows": 1,
+      "mismatch_rows": 1,
+      "missing_rows": 1,
+      "duplicate_ref_rows": 0,
+      "blank_key_rows": 0,
+      "extra_ref_rows": 1,
+      "reference_duplicate_keys": 0,
+      "cells_compared": 4,
+      "cells_mismatch": 1
+    },
+    "issues": [
+      {
+        "row": 3,
+        "key": "SV02",
+        "column": "Điểm",
+        "source_value": "9",
+        "reference_value": "9.5",
+        "status": "Lệch"
+      },
+      {
+        "row": 4,
+        "key": "SV03",
+        "column": "",
+        "source_value": "",
+        "reference_value": "",
+        "status": "Không có trong file đối chiếu"
+      }
+    ],
+    "extra_ref_keys": [
+      "sv04"
+    ]
+  }
+}

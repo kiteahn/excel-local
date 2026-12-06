@@ -62,7 +62,7 @@ def run_tests():
     names = [c['name'] for c in candidates]
     print("Active Candidates in priority order:", names)
     assert names[0] == 'Google Gemini (Free Tier)'
-    assert names[1] == 'Groq Cloud (Free Llama 70B)'
+    assert names[1] == 'Groq Cloud (Free)'  # F-MDL-01A: profile renamed with the verified catalog (Llama 70B retired)
     assert names[2] == 'OpenAI Official'
     print("PASS: Priority order is Gemini ➔ Groq ➔ OpenAI!")
 
@@ -102,7 +102,7 @@ def run_tests():
         plan = ai_client.request_plan("Lấy quê quán cho sinh viên theo mã", ["MSSV", "Tên"], ["MSSV", "Quê quán"])
         print("Plan returned:", plan)
         assert plan['action'] == 'lookup'
-        assert plan['engine_used'] == 'Groq Cloud (Free Llama 70B)'
+        assert plan['engine_used'] == 'Groq Cloud (Free)'  # F-MDL-01A: profile renamed with the verified catalog
         assert any('api.groq.com' in url for url in call_sequence)
         print("PASS: Automatic failover from Gemini to Groq succeeded seamlessly!")
 
@@ -158,10 +158,49 @@ def run_tests():
     finally:
         ai_client.dpapi_protect = real_protect
 
+    print("\n=== 8. Test Ollama Failure Reason Survives Into The Final Error (P4) ===")
+    ai_client._PLAN_CACHE.clear()
+    with patch('ai_client.call_openai_plan', side_effect=mock_call_all_fail), \
+         patch('ai_client.ensure_runtime'), \
+         patch('ai_client._request_plan_ollama', side_effect=RuntimeError('ollama connection refused')), \
+         patch('ai_client.infer_smart_plan', return_value=None):
+        try:
+            ai_client.request_plan("Yêu cầu lạ không heuristic nào xử lý", ["A", "B"])
+            raise AssertionError("request_plan must raise when every engine fails!")
+        except RuntimeError as exc:
+            msg = str(exc)
+            assert 'Ollama' in msg and 'ollama connection refused' in msg, msg
+        print("PASS: Final error names the Ollama failure instead of swallowing it!")
+
+    print("\n=== 9. Test smart_local handles all 8 actions locally + Ollama schema includes dedupe ===")
+    for p, src_c, ref_c, exp_act in [
+        ("kiểm chứng theo Mã SV so sánh Điểm", ["Mã SV", "Điểm"], ["Mã SV", "Điểm"], "verify"),
+        ("quét dữ liệu tìm khóa trùng theo Mã SV", ["Mã SV", "Họ tên"], [], "scan"),
+        ("tách file theo Lớp", ["Mã SV", "Lớp"], [], "split"),
+        ("tìm các dòng nghi trùng theo Họ tên", ["Mã SV", "Họ tên"], [], "dedupe"),
+    ]:
+        ai_client._PLAN_CACHE.clear()
+        with patch('ai_client.call_openai_plan', side_effect=AssertionError("cloud must not be called")):
+            res = ai_client.request_plan(p, src_c, ref_c, provider='smart_local')
+            assert res['action'] == exp_act, (p, res)
+    captured = {}
+    def mock_local_req(endpoint, payload=None, timeout=180):
+        captured['payload'] = payload
+        return {'message': {'content': json.dumps({
+            'action': 'dedupe', 'key': 'Họ tên', 'value': '', 'ref_key': '',
+            'ref_value': '', 'selected_columns': '', 'message': 'ok'
+        })}}
+    with patch('ai_client.local_request', side_effect=mock_local_req):
+        ai_client._request_plan_ollama.cache_clear()
+        ai_client._request_plan_ollama("tìm trùng mờ", ("Họ tên",), ())
+        enum_vals = captured['payload']['format']['properties']['action']['enum']
+        assert 'dedupe' in enum_vals, enum_vals
+    print("PASS: smart_local covers all 8 actions and Ollama schema includes dedupe!")
+
     # Cleanup: the config used here lives in a temp directory and is discarded;
     # the real user config next to the code was never touched.
     _tmp_config_dir.cleanup()
-    print("\nAll 7 Smart Multi-Model Router architecture tests PASSED brilliantly!")
+    print("\nAll 9 Smart Multi-Model Router architecture tests PASSED brilliantly!")
 
 if __name__ == '__main__':
     run_tests()

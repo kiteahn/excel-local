@@ -30,33 +30,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # test_headers.py, test_single_file_filter.py and
-          # test_diverse_scenarios_e2e.py are intentionally excluded: on
-          # Windows they call native Excel, which GitHub runners do not have.
-          tests=(
-            test_app.py
-            test_all_edge_cases.py
-            test_upgrades.py
-            test_cli.py
-            test_usecases.py
-            test_usecases2.py
-            test_fuzz_light.py
-            test_fuzz_headers.py
-            test_fuzz_xlsx.py
-            test_infer_golden.py
-            test_sanitize_plan.py
-            test_policy_defaults.py
-            test_safety_limits.py
-            test_prepare_sheets_golden.py
-            test_batch_summary.py
-            test_privacy_guard_cases.py
-            test_cloud_preview.py
-          )
+          # Read from the shared manifest (tests_offline.txt) so CI and
+          # run_all_tests.ps1 never drift. Excel-COM suites stay in 3-excel.
+          mapfile -t tests < <(grep -vE '^\s*(#|$)' tests_offline.txt | tr -d '\r')
           for test in "${tests[@]}"; do
             echo "::group::$test"
             python -X utf8 "$test"
             echo "::endgroup::"
           done
+
+      - name: Run secret scan
+        shell: bash
+        run: python -X utf8 secret_scan.py --working-tree
 
       - name: Run Windows security checks
         if: runner.os == 'Windows'
@@ -65,3 +50,41 @@ jobs:
           set -euo pipefail
           python -X utf8 test_router.py
           python -X utf8 test_security_privacy.py
+
+  server:
+    name: ${{ matrix.os }} / local-server
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: requirements-server.txt
+
+      - name: Install Unicode font on Linux for Vietnamese PDF tests
+        if: runner.os == 'Linux'
+        shell: bash
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-dejavu-core
+
+      - name: Install local server dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-server.txt
+
+      - name: Run local server integration & security checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -X utf8 test_local_server.py
+          python -X utf8 test_real_data_headless.py
